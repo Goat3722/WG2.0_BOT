@@ -1,0 +1,1 @@
+awgbot ALL=(root) NOPASSWD: /usr/local/sbin/awgbot-helper

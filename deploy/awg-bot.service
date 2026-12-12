@@ -1,0 +1,21 @@
+[Unit]
+Description=AmneziaWG Telegram bot
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=awgbot
+WorkingDirectory=/opt/awg-bot
+EnvironmentFile=/etc/awg-bot/env
+ExecStart=/opt/awg-bot/venv/bin/python -m bot.main
+Restart=always
+RestartSec=5
+StateDirectory=awg-bot
+StateDirectoryMode=0700
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+# NoNewPrivileges и песочницу не включать: перестанет работать sudo для helper
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
