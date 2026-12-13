@@ -7,14 +7,23 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
+import tempfile
+import time
+import io
 
 AWG_DIR = "/root/awg"
 MANAGE = AWG_DIR + "/manage_amneziawg.sh"
 LOCK = "/run/awgbot-helper.lock"
 ENV_FILE = "/etc/awg-bot/env"
-AGE = "/usr/bin/age"
-RECIPIENT_RE = re.compile(r"age1[0-9a-z]{58}")
+PASSWORD_RE = re.compile(r"[A-Za-z0-9_.!@#%+=-]{8,64}")
 BACKUP_RE = re.compile(r"awg_backup_[0-9_.-]+\.tar\.gz")
+CODE_DIR = "/opt/awg-bot"
+CODE_PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md")
+BOT_DB = "/var/lib/awg-bot/bot.sqlite"
+BLOCKED = "/var/lib/awg-helper/blocked.json"
+NFT = "/usr/sbin/nft"
+GPG = "/usr/bin/gpg"
 MAX_BACKUP = 20_000_000
 NAME_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}")
 EXPIRES = ("1h", "12h", "1d", "7d", "30d", "4w")
@@ -40,6 +49,12 @@ def build(args):
         return [cmd, "--json"], False
     if cmd == "restart" and not rest:
         return ["restart", "--yes", "--json"], True
+    if cmd == "rename" and len(rest) == 2:
+        return ["rename", check_name(rest[0]), check_name(rest[1]), "--json"], True
+    if cmd == "expiry" and len(rest) == 2 and rest[1] == "clear":
+        return ["expiry", check_name(rest[0]), "clear", "--json"], True
+    if cmd == "expiry" and len(rest) == 3 and rest[1] in ("set", "extend") and rest[2] in EXPIRES:
+        return ["expiry", check_name(rest[0]), rest[1], rest[2], "--json"], True
     if cmd == "add" and len(rest) in (1, 2):
         out = ["add", check_name(rest[0])]
         if len(rest) == 2:
@@ -93,35 +108,133 @@ def run_manage(argv, mutating):
     return res.stdout.strip()
 
 
-def recipient():
-    """Открытый ключ берётся только из root-файла: бот не может подставить свой."""
+def load_blocked():
+    try:
+        with open(BLOCKED) as fh:
+            return [n for n in json.load(fh) if NAME_RE.fullmatch(str(n))]
+    except (OSError, ValueError):
+        return []
+
+
+def client_ip(name):
+    conf = read_client_file(name, ".conf")
+    found = re.search(rb"(?m)^Address\s*=\s*(\d{1,3}(?:\.\d{1,3}){3})", conf or b"")
+    return found.group(1).decode() if found else None
+
+
+def ruleset(ips):
+    """Отключённый клиент: трафик отбрасывается до UFW, конфиги и ключи не меняются."""
+    elements = f"elements = {{ {', '.join(ips)} }}" if ips else ""
+    return f"""table inet awgbot
+delete table inet awgbot
+table inet awgbot {{
+  set blocked {{ type ipv4_addr; {elements} }}
+  chain forward {{ type filter hook forward priority -10; iifname "awg0" ip saddr @blocked drop; oifname "awg0" ip daddr @blocked drop; }}
+  chain input {{ type filter hook input priority -10; iifname "awg0" ip saddr @blocked drop; }}
+}}
+"""
+
+
+def apply_blocked(names):
+    # Имя без конфига (клиент удалён) выбывает: его адрес достанется новому клиенту
+    ips = {n: client_ip(n) for n in names}
+    names = sorted(n for n, ip in ips.items() if ip)
+    subprocess.run([NFT, "-f", "-"], input=ruleset([ips[n] for n in names]), text=True,
+                   check=True, capture_output=True, timeout=30)
+    os.makedirs(os.path.dirname(BLOCKED), mode=0o700, exist_ok=True)
+    with open(BLOCKED, "w") as fh:
+        json.dump(names, fh)
+    return names
+
+
+def set_blocked(name, blocked, rename_to=None):
+    with open(LOCK + ".block", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        names = set(load_blocked())
+        if rename_to:
+            if name in names:
+                names = names - {name} | {rename_to}
+        elif blocked is not None:
+            if blocked and not client_ip(name):
+                raise Refused("клиент не найден")
+            names = names | {name} if blocked else names - {name}
+        return {"ok": True, "blocked": apply_blocked(names)}
+
+
+def env_value(key):
     try:
         with open(ENV_FILE) as fh:
             for line in fh:
-                key, _, value = line.strip().partition("=")
-                if key == "BACKUP_AGE_RECIPIENT":
-                    value = value.strip().strip("'\"")
-                    if RECIPIENT_RE.fullmatch(value):
-                        return value
+                k, _, value = line.strip().partition("=")
+                if k == key:
+                    return value.strip()
     except OSError:
         pass
-    raise Refused("не задан открытый ключ BACKUP_AGE_RECIPIENT")
+    return ""
+
+
+def set_password(password):
+    if not PASSWORD_RE.fullmatch(password):
+        raise Refused("пароль: 8–64 символа, латиница, цифры и _.!@#%+=-")
+    with open(ENV_FILE) as fh:
+        lines = [l for l in fh.read().splitlines() if not l.startswith("BACKUP_PASSWORD=")]
+    lines.append("BACKUP_PASSWORD=" + password)
+    tmp = ENV_FILE + ".new"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.replace(tmp, ENV_FILE)
+    return {"ok": True}
+
+
+def add_code(tar):
+    for part in CODE_PARTS:
+        tar.add(f"{CODE_DIR}/{part}", arcname="code/" + part,
+                filter=lambda i: None if "__pycache__" in i.name or not (i.isfile() or i.isdir()) else i)
+
+
+def encrypt(data, password):
+    with tempfile.TemporaryDirectory() as home:
+        plain = os.path.join(home, "p")
+        with open(plain, "wb") as fh:
+            fh.write(data)
+        res = subprocess.run(
+            [GPG, "--homedir", home, "--batch", "--yes", "--pinentry-mode", "loopback",
+             "--passphrase-fd", "0", "--symmetric", "--cipher-algo", "AES256", "-o", plain + ".gpg", plain],
+            input=(password + "\n").encode(), capture_output=True, timeout=120)
+        subprocess.run(["/usr/bin/gpgconf", "--homedir", home, "--kill", "all"], capture_output=True)
+        if res.returncode:
+            raise Refused("шифрование не удалось")
+        with open(plain + ".gpg", "rb") as fh:
+            return fh.read()
 
 
 def backup():
-    """Делает бэкап и отдаёт его только в зашифрованном виде."""
-    key = recipient()
+    """Один самораспаковывающийся файл: код, ключи, клиенты, база, настройки. Только зашифрованный."""
+    password = env_value("BACKUP_PASSWORD")
+    if not PASSWORD_RE.fullmatch(password):
+        raise Refused("не задан пароль бэкапа")
     result = json.loads(run_manage(["backup", "--json"], True))
     if not result.get("ok"):
         return {"ok": False, "error": "скрипт управления не сделал бэкап"}
     path = os.path.realpath(result.get("path", ""))
-    name = os.path.basename(path)
-    if os.path.dirname(path) != os.path.realpath(AWG_DIR + "/backups") or not BACKUP_RE.fullmatch(name):
+    if os.path.dirname(path) != os.path.realpath(AWG_DIR + "/backups") or not BACKUP_RE.fullmatch(os.path.basename(path)):
         return {"ok": False, "error": "неожиданный путь бэкапа"}
-    res = subprocess.run([AGE, "-r", key, path], capture_output=True, timeout=120)
-    if res.returncode or not res.stdout or len(res.stdout) > MAX_BACKUP:
-        return {"ok": False, "error": "шифрование не удалось"}
-    return {"ok": True, "name": name + ".age", "data": base64.b64encode(res.stdout).decode()}
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        add_code(tar)
+        tar.add(path, arcname="data/awg_backup.tar.gz")
+        tar.add(ENV_FILE, arcname="data/env")
+        if os.path.exists(BLOCKED):
+            tar.add(BLOCKED, arcname="data/blocked.json")
+        if os.path.isfile(BOT_DB) and not os.path.islink(BOT_DB):
+            tar.add(BOT_DB, arcname="data/bot.sqlite")
+    with open(CODE_DIR + "/deploy/selfextract.sh") as fh:
+        header = fh.read().replace("__MODE__", "restore")
+    script = header.encode() + base64.encodebytes(encrypt(buf.getvalue(), password))
+    if len(script) > MAX_BACKUP:
+        return {"ok": False, "error": "бэкап слишком большой"}
+    return {"ok": True, "name": time.strftime("vpn-restore-%Y-%m-%d_%H%M.sh"),
+            "data": base64.b64encode(script).decode()}
 
 
 def main(args):
@@ -130,12 +243,23 @@ def main(args):
             print(json.dumps(client_files(args[1])))
         elif args == ["backup"]:
             print(json.dumps(backup()))
+        elif args == ["set-password"]:
+            print(json.dumps(set_password(sys.stdin.readline().rstrip("\n"))))
+        elif len(args) == 2 and args[0] in ("block", "unblock"):
+            print(json.dumps(set_blocked(check_name(args[1]), args[0] == "block")))
+        elif args == ["sync-blocked"]:
+            print(json.dumps(set_blocked("", None)))
         else:
-            print(run_manage(*build(args)))
+            argv, mutating = build(args)
+            out = run_manage(argv, mutating)
+            if argv[0] in ("remove", "rename") and json.loads(out).get("ok"):
+                set_blocked(argv[1], False if argv[0] == "remove" else None,
+                            argv[2] if argv[0] == "rename" else None)
+            print(out)
     except Refused as exc:
         print(json.dumps({"ok": False, "error": str(exc)}))
         return 2
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         print(json.dumps({"ok": False, "error": type(exc).__name__}))
         return 1
     return 0

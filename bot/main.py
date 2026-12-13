@@ -10,7 +10,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, ErrorEvent, Message
+from aiogram.types import CallbackQuery, ErrorEvent, InlineKeyboardButton, Message, WebAppInfo
 
 from bot import modules
 from bot.core import config as config_mod
@@ -27,26 +27,30 @@ def load_modules() -> list:
     return [importlib.import_module(f"bot.modules.{n}") for n in names]
 
 
-def build_menu(mods, role: str):
+def build_menu(mods, role: str, domain: str = ""):
     items = [item for m in mods for item in m.MENU]
     if role == "owner":
         items += [item for m in mods for item in getattr(m, "OWNER_MENU", [])]
-    return kb(*[items[i:i + 2] for i in range(0, len(items), 2)])
+    markup = kb(*[items[i:i + 2] for i in range(0, len(items), 2)])
+    if domain:
+        markup.inline_keyboard.insert(0, [InlineKeyboardButton(
+            text="✨ Открыть панель", web_app=WebAppInfo(url=f"https://{domain}/"))])
+    return markup
 
 
 def core_router(mods) -> Router:
     router = Router()
 
     @router.message(Command("start", "menu", "cancel"))
-    async def start(message: Message, role: str, state: FSMContext):
+    async def start(message: Message, role: str, state: FSMContext, config):
         await state.clear()
-        await message.answer("Управление VPN", reply_markup=build_menu(mods, role))
+        await message.answer("Управление VPN", reply_markup=build_menu(mods, role, config.domain))
 
     @router.callback_query(F.data == "menu")
-    async def menu(cb: CallbackQuery, role: str, state: FSMContext):
+    async def menu(cb: CallbackQuery, role: str, state: FSMContext, config):
         await state.clear()
         await cb.answer()
-        await show(cb, "Управление VPN", build_menu(mods, role))
+        await show(cb, "Управление VPN", build_menu(mods, role, config.domain))
 
     return router
 

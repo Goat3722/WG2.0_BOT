@@ -1,0 +1,10 @@
+[Unit]
+Description=Restore disabled VPN clients
+Before=awg-quick@awg0.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/awgbot-helper sync-blocked
+
+[Install]
+WantedBy=multi-user.target

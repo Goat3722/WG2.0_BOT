@@ -6,6 +6,9 @@ CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY, added_at INTEGER);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER, user_id INTEGER, action TEXT, target TEXT, result TEXT);
 CREATE TABLE IF NOT EXISTS refs (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS usage (name TEXT, day TEXT, rx INTEGER, tx INTEGER, online INTEGER, PRIMARY KEY (name, day));
+CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, rx INTEGER, tx INTEGER);
+CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, limit_bytes INTEGER DEFAULT 0, blocked TEXT DEFAULT '', last_seen INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS doomed (chat_id INTEGER, message_id INTEGER, delete_at INTEGER);
 """
 
@@ -57,3 +60,54 @@ class DB:
             self.conn.execute("DELETE FROM state WHERE key = ?", (key,))
         else:
             self.conn.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (key, value))
+
+    # --- учёт трафика и времени ---
+    def sample(self, name: str, rx: int, tx: int, online: bool, last: int, day: str, step: int) -> None:
+        row = self.conn.execute("SELECT rx, tx FROM counters WHERE name = ?", (name,)).fetchone()
+        if row:  # после перезапуска VPN счётчики начинаются с нуля
+            drx = rx - row[0] if rx >= row[0] else rx
+            dtx = tx - row[1] if tx >= row[1] else tx
+        else:
+            drx, dtx = rx, tx
+        self.conn.execute("INSERT OR REPLACE INTO counters VALUES (?, ?, ?)", (name, rx, tx))
+        self.conn.execute(
+            "INSERT INTO usage VALUES (?, ?, ?, ?, ?) ON CONFLICT(name, day) DO UPDATE SET "
+            "rx = rx + excluded.rx, tx = tx + excluded.tx, online = online + excluded.online",
+            (name, day, drx, dtx, step if online else 0))
+        self.conn.execute("INSERT OR IGNORE INTO meta (name) VALUES (?)", (name,))
+        if last:
+            self.conn.execute("UPDATE meta SET last_seen = MAX(last_seen, ?) WHERE name = ?", (last, name))
+
+    def totals(self, since: str) -> dict:
+        """имя -> (rx, tx, секунд онлайн) начиная с дня since."""
+        return {r[0]: r[1:] for r in self.conn.execute(
+            "SELECT name, SUM(rx), SUM(tx), SUM(online) FROM usage WHERE day >= ? GROUP BY name", (since,))}
+
+    def history(self, since: str, name: str | None = None) -> dict:
+        where, args = ("AND name = ?", (since, name)) if name else ("", (since,))
+        return {r[0]: r[1:] for r in self.conn.execute(
+            f"SELECT day, SUM(rx), SUM(tx), SUM(online) FROM usage WHERE day >= ? {where} GROUP BY day", args)}
+
+    def meta(self, name: str) -> dict:
+        row = self.conn.execute("SELECT limit_bytes, blocked, last_seen FROM meta WHERE name = ?",
+                                (name,)).fetchone() or (0, "", 0)
+        return {"limit_bytes": row[0], "blocked": row[1], "last_seen": row[2]}
+
+    def set_meta(self, name: str, **values) -> None:
+        self.conn.execute("INSERT OR IGNORE INTO meta (name) VALUES (?)", (name,))
+        for key, value in values.items():
+            assert key in ("limit_bytes", "blocked")
+            self.conn.execute(f"UPDATE meta SET {key} = ? WHERE name = ?", (value, name))
+
+    def drop_client(self, name: str) -> None:
+        for table in ("usage", "counters", "meta"):
+            self.conn.execute(f"DELETE FROM {table} WHERE name = ?", (name,))
+
+    def rename_client(self, old: str, new: str) -> None:
+        self.drop_client(new)
+        for table in ("usage", "counters", "meta"):
+            self.conn.execute(f"UPDATE {table} SET name = ? WHERE name = ?", (new, old))
+
+    def journal(self, limit: int = 50) -> list:
+        return list(self.conn.execute(
+            "SELECT ts, user_id, action, target, result FROM audit ORDER BY rowid DESC LIMIT ?", (limit,)))

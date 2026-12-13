@@ -49,7 +49,7 @@ class FakeHelper:
         if args[0] == "files":
             b = base64.b64encode(b"vpn://x").decode()
             return {"ok": True, "conf": b, "qr": b, "vpnuri": b}
-        status = {"add": "created", "remove": "removed", "regen": "regenerated"}[args[0]]
+        status = {"add": "created", "remove": "removed", "regen": "regenerated"}.get(args[0], "")
         return {"ok": True, "results": [{"status": status}]}
 
     change = query
@@ -125,7 +125,9 @@ def test_list_and_card(env):
     env.press(OWNER, "cl:0")
     assert "онлайн: 1" in env.texts()
     env.press(OWNER, f"c:{env.db.ref('phone')}")
-    assert "10.9.9.2" in env.texts() and "2.0 КБ" in env.texts()
+    assert "10.9.9.2" in env.texts() and "Отключить" not in env.texts()
+    env.press(OWNER, f"off:{env.db.ref('phone')}")
+    assert ("block", "phone") in env.helper.calls
 
 
 def test_add_flow_sends_config_and_schedules_deletion(env):

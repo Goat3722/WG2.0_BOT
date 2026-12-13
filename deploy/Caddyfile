@@ -1,0 +1,6 @@
+__DOMAIN__ {
+	header Strict-Transport-Security "max-age=31536000"
+	header -Server
+	encode gzip
+	reverse_proxy 127.0.0.1:8080
+}

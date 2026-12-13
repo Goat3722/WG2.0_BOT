@@ -9,7 +9,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import BufferedInputFile, CallbackQuery, Message
 
 from bot.core.helper import HelperError
-from bot.core.ui import ago, esc, kb, online, show, size
+from bot.core.service import Service
+from bot.core.ui import ago, duration, esc, kb, online, show, size
 
 router = Router()
 MENU = [("👥 Клиенты", "cl:0"), ("➕ Добавить", "add")]
@@ -66,26 +67,41 @@ async def card(cb: CallbackQuery, helper, db):
     if name is None:
         return
     await cb.answer()
-    clients, stats = await fetch(helper)
-    client = next((c for c in clients if c["name"] == name), None)
+    client = next((c for c in await Service(helper, db).clients() if c["name"] == name), None)
     if client is None:
         await show(cb, f"Клиента <b>{esc(name)}</b> больше нет.", kb([("👥 К списку", "cl:0")]))
         return
-    s = stats.get(name, {})
-    shake = s.get("last_handshake", 0)
-    exp = client.get("expires_at")
+    exp, blocked = client["expires_at"], client["blocked"]
     until = time.strftime("%d.%m.%Y %H:%M", time.localtime(exp)) if exp else "без срока"
-    text = (f"{'🟢' if online(shake) else '⚪️'} <b>{esc(name)}</b>\n"
-            f"IP: <code>{esc(client['ip'])}</code>\n"
-            f"Получено сервером: {size(s.get('rx', 0))}\n"
-            f"Отдано клиенту: {size(s.get('tx', 0))}\n"
-            f"Последнее соединение: {ago(shake)}\n"
-            f"Действует до: {until}")
+    mark = "⛔️" if blocked else "🟢" if client["online"] else "⚪️"
+    used = client["month_rx"] + client["month_tx"]
+    limit = f" из {size(client['limit_bytes'])}" if client["limit_bytes"] else ""
+    text = (f"{mark} <b>{esc(name)}</b>\n"
+            + ("Отключён" + (": исчерпан лимит" if blocked == "limit" else "") + "\n" if blocked else "")
+            + f"IP: <code>{esc(client['ip'])}</code>\n"
+              f"Трафик за месяц: {size(used)}{limit}\n"
+              f"Время в сети за месяц: {duration(client['month_online'])}\n"
+              f"Последнее соединение: {ago(client['last_seen'])}\n"
+              f"Действует до: {until}")
     ref = db.ref(name)
     await show(cb, text, kb(
         [("📄 Конфиг", f"cfg:{ref}"), ("🔁 Перевыпустить", f"rg?:{ref}")],
-        [("🗑 Удалить", f"rm?:{ref}"), ("🔄 Обновить", f"c:{ref}")],
+        [("▶️ Включить", f"on:{ref}") if blocked else ("⏸ Отключить", f"off:{ref}"), ("🗑 Удалить", f"rm?:{ref}")],
+        [("🔄 Обновить", f"c:{ref}")],
         [("👥 К списку", "cl:0"), ("🏠 Меню", "menu")]))
+
+
+@router.callback_query(F.data.startswith(("on:", "off:")))
+async def toggle(cb: CallbackQuery, helper, db):
+    name = await client_name(cb, db)
+    if name is None:
+        return
+    blocked = cb.data.startswith("off")
+    await Service(helper, db).block(name, blocked)
+    db.log(cb.from_user.id, "block" if blocked else "unblock", name)
+    await cb.answer("Отключён" if blocked else "Включён")
+    await show(cb, f"<b>{esc(name)}</b>: {'отключён' if blocked else 'включён'}.",
+               kb([("👤 Карточка", f"c:{db.ref(name)}"), ("👥 К списку", "cl:0")]))
 
 
 async def send_config(message: Message, name: str, helper, db, config):
@@ -164,6 +180,8 @@ async def execute(cb: CallbackQuery, helper, db, config):
     await show(cb, f"⏳ {esc(name)}…")
     result = await helper.change(command, name)
     ok = succeeded(result, expected)
+    if ok and remove:
+        db.drop_client(name)
     db.log(cb.from_user.id, command, name, "ok" if ok else failure(result))
     if not ok:
         await show(cb, f"❌ Не получилось: {esc(failure(result))}", kb([("👥 К списку", "cl:0")]))
@@ -210,6 +228,8 @@ async def add_finish(cb: CallbackQuery, state: FSMContext, helper, db, config):
     await show(cb, f"⏳ Создаю {esc(name)}…")
     result = await helper.change("add", name, *([] if term == "0" else [term]))
     ok = succeeded(result, "created")
+    if ok:
+        db.drop_client(name)
     db.log(cb.from_user.id, "add", f"{name} {term}", "ok" if ok else failure(result))
     if not ok:
         reason = "такое имя уже есть" if failure(result) == "exists" else failure(result)

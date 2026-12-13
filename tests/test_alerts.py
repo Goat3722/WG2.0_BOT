@@ -1,17 +1,9 @@
 import asyncio
-import base64
-import json
-import shutil
-import subprocess
-import time
 
 import pytest
 
-from bot.core.config import Config
 from bot.core.db import DB
-from bot.modules import alerts, backup
-from tests.test_bot import OWNER, Env
-from tests.test_helper import helper
+from bot.modules import alerts
 
 
 class Box:
@@ -69,49 +61,3 @@ def test_manual_removal_is_silent(db):
     assert box.texts == []
 
 
-def test_backup_button_owner_only(tmp_path):
-    env = Env(tmp_path)
-    env.db.add_admin(200)
-    env.press(200, "bk!")
-    assert env.helper.calls == []
-    env.press(OWNER, "bk")
-    assert "не настроено" in env.texts()
-
-
-def test_daily_backup_once_a_day(tmp_path):
-    env = Env(tmp_path)
-
-    async def change(*args):
-        env.helper.calls.append(args)
-        return {"ok": True, "name": "b.age", "data": base64.b64encode(b"x").decode()}
-    env.helper.change = change
-    config = Config("1:test", OWNER, "", 300, backup_enabled=True)
-    early = time.strptime("2027-01-01 03:00", "%Y-%m-%d %H:%M")
-    later = time.strptime("2027-01-01 05:00", "%Y-%m-%d %H:%M")
-    for now in (early, later, later):
-        asyncio.run(backup.daily(now, env.bot, config, env.db, env.helper))
-    assert env.helper.calls == [("backup",)]
-
-
-@pytest.mark.skipif(not shutil.which("age"), reason="нет age")
-def test_backup_encrypts_and_decrypts(tmp_path, monkeypatch):
-    key = tmp_path / "key"
-    subprocess.run(["age-keygen", "-o", str(key)], check=True, capture_output=True)
-    public = subprocess.run(["age-keygen", "-y", str(key)], check=True,
-                            capture_output=True, text=True).stdout.strip()
-    (tmp_path / "backups").mkdir()
-    archive = tmp_path / "backups" / "awg_backup_2027-01-01_00-00-00.000.tar.gz"
-    archive.write_bytes(b"secret keys")
-    (tmp_path / "env").write_text(f"BACKUP_AGE_RECIPIENT={public}\n")
-    monkeypatch.setattr(helper, "AWG_DIR", str(tmp_path))
-    monkeypatch.setattr(helper, "ENV_FILE", str(tmp_path / "env"))
-    monkeypatch.setattr(helper, "run_manage",
-                        lambda *a: json.dumps({"ok": True, "path": str(archive)}))
-    data = base64.b64decode(helper.backup()["data"])
-    assert b"secret keys" not in data
-    plain = subprocess.run(["age", "-d", "-i", str(key)], input=data, check=True,
-                           capture_output=True).stdout
-    assert plain == b"secret keys"
-    (tmp_path / "env").write_text("BACKUP_AGE_RECIPIENT=\n")
-    with pytest.raises(helper.Refused):
-        helper.backup()

@@ -1,12 +1,12 @@
-"""Бэкап: ежедневно и по кнопке, только владельцу и только зашифрованный."""
+"""Бэкап: ежедневно и по кнопке, только владельцу и только под паролем."""
 import asyncio
-import base64
 import logging
 import time
 
 from aiogram import F, Router
-from aiogram.types import BufferedInputFile, CallbackQuery
+from aiogram.types import CallbackQuery
 
+from bot.core.backup import send_backup, send_installer
 from bot.core.helper import HelperError
 from bot.core.notify import notify
 from bot.core.ui import esc, kb, show
@@ -16,43 +16,35 @@ MENU = []
 OWNER_MENU = [("💾 Бэкап", "bk")]
 log = logging.getLogger("awg-bot")
 
-NO_KEY = ("Шифрование бэкапов не настроено.\n\nНа своём компьютере выполните "
-          "<code>age-keygen -o awg-backup.key</code> и впишите открытый ключ "
-          "(строка <code>age1…</code>) в <code>BACKUP_AGE_RECIPIENT</code> в "
-          "<code>/etc/awg-bot/env</code>, затем перезапустите бота. Файл ключа храните у себя.")
+
+def hour_of(config, db) -> int:
+    return int(db.get("backup_hour") or config.backup_hour)
 
 
-async def send_backup(bot, config, helper) -> None:
-    data = await helper.change("backup")
-    await bot.send_document(
-        config.owner_id,
-        BufferedInputFile(base64.b64decode(data["data"]), filename=data["name"]),
-        caption="Бэкап VPN, зашифрован. Расшифровать: <code>age -d -i awg-backup.key</code>")
-
-
-@router.callback_query(F.data.in_({"bk", "bk!"}))
+@router.callback_query(F.data.in_({"bk", "bk!", "bk:inst"}))
 async def menu(cb: CallbackQuery, role, bot, config, db, helper):
     if role != "owner":
         await cb.answer("Только для владельца", show_alert=True)
         return
     await cb.answer()
-    if not config.backup_enabled:
-        await show(cb, NO_KEY, kb([("🏠 Меню", "menu")]))
-        return
     if cb.data == "bk":
-        last = db.get("backup_last") or "ещё не было"
-        await show(cb, f"Бэкап приходит каждый день после {config.backup_hour}:00 "
-                       f"(время сервера).\nПоследний: {esc(last)}",
-                   kb([("💾 Сделать сейчас", "bk!")], [("🏠 Меню", "menu")]))
-        return
-    await send_backup(bot, config, helper)
-    db.set("backup_last", time.strftime("%d.%m.%Y %H:%M"))
-    db.log(cb.from_user.id, "backup")
+        await show(cb, f"Бэкап приходит каждый день после {hour_of(config, db)}:00 (время сервера).\n"
+                       f"Последний: {esc(db.get('backup_last') or 'ещё не было')}\n\n"
+                       "Пароль бэкапа задаётся в приложении: Настройки.",
+                   kb([("💾 Сделать сейчас", "bk!")], [("📦 Установщик для друга", "bk:inst")],
+                      [("🏠 Меню", "menu")]))
+    elif cb.data == "bk!":
+        await send_backup(bot, config, helper)
+        db.set("backup_last", time.strftime("%d.%m.%Y %H:%M"))
+        db.log(cb.from_user.id, "backup")
+    else:
+        await send_installer(bot, cb.from_user.id)
+        db.log(cb.from_user.id, "installer")
 
 
 async def daily(now: time.struct_time, bot, config, db, helper) -> None:
     today = time.strftime("%Y-%m-%d", now)
-    if not config.backup_enabled or now.tm_hour < config.backup_hour or db.get("backup_day") == today:
+    if now.tm_hour < hour_of(config, db) or db.get("backup_day") == today:
         return
     try:
         await send_backup(bot, config, helper)

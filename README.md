@@ -1,20 +1,25 @@
 # awg-bot
 
-Telegram-бот поверх `/root/awg/manage_amneziawg.sh`.
+Telegram-бот и мини-приложение поверх `/root/awg/manage_amneziawg.sh` (AmneziaWG).
 
 - Настройки и секреты: `/etc/awg-bot/env` (600, root). После правки: `systemctl restart awg-bot`.
-- Установка и обновление: `bash deploy/install.sh`
+- Установка и обновление на этом сервере: `bash deploy/install.sh`
 - Тесты: `./venv/bin/python -m pytest -q`
-- Журнал службы: `journalctl -u awg-bot`; действия админов: таблица `audit` в `/var/lib/awg-bot/bot.sqlite`
-- Новая функция: файл в `bot/modules/` с `router` и `MENU`.
+- Журнал службы: `journalctl -u awg-bot`
+- Новая функция бота: файл в `bot/modules/` с `router`, `MENU` и при необходимости `background`.
 
-Готово: этапы 1 (просмотр), 2 (управление), 3 (бэкапы, уведомления).
-Дальше: этап 4 (графики, лимиты, временное отключение).
+## Новый сервер
 
-## Бэкап
-Приходит владельцу ежедневно после `BACKUP_HOUR` и по кнопке, зашифрован на `BACKUP_AGE_RECIPIENT`.
-Восстановление (через бота намеренно не делается):
+Нужна чистая Ubuntu 24.04 (KVM). Скопируйте файл на сервер и запустите:
 
-    age -d -i awg-backup.key awg_backup_….tar.gz.age > awg_backup.tar.gz   # на своём компьютере
-    scp awg_backup.tar.gz root@СЕРВЕР:/root/awg/backups/
-    bash /root/awg/manage_amneziawg.sh restore /root/awg/backups/awg_backup.tar.gz   # на сервере
+    bash vpn-restore-ДАТА.sh        # мой бэкап: спросит пароль, вернёт ключи и клиентов
+    bash vpn-bot-install-ДАТА.sh    # чистая установка (можно отдать другу)
+
+Мастер задаст вопросы и установит всё сам, включая две перезагрузки.
+Чтобы клиенты не получали новые конфиги после переноса, сохраните тот же домен и переведите его DNS
+на новый сервер. Старый сервер после этого выключите.
+
+## Как что устроено
+- Root-действия только через `helper/awgbot-helper`.
+- Отключение клиента и лимиты: таблица nftables `inet awgbot`, конфиги и ключи не меняются.
+- Мини-приложение: aiohttp на 127.0.0.1:8080, HTTPS даёт Caddy.

@@ -11,7 +11,8 @@ class Config:
     helper: tuple = ("/usr/bin/sudo", "-n", "/usr/local/sbin/awgbot-helper")
     disk_alert: int = 85
     backup_hour: int = 4
-    backup_enabled: bool = False
+    domain: str = ""
+    web_port: int = 8080
 
 
 def load(env=os.environ) -> Config:
@@ -24,4 +25,5 @@ def load(env=os.environ) -> Config:
                   config_ttl=int(env.get("CONFIG_TTL_MINUTES") or 5) * 60,
                   disk_alert=int(env.get("DISK_ALERT_PERCENT") or 85),
                   backup_hour=int(env.get("BACKUP_HOUR") or 4),
-                  backup_enabled=bool(env.get("BACKUP_AGE_RECIPIENT", "").strip()))
+                  domain=env.get("DOMAIN", "").strip(),
+                  web_port=int(env.get("WEB_PORT") or 8080))
