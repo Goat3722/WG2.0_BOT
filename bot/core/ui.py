@@ -7,10 +7,20 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 esc = html.escape
 
 
+# Telegram даёт три цвета: primary (синий), success (зелёный), danger (красный)
+STYLES = (("rm", "danger"), ("off:", "danger"), ("rs", "danger"), ("on:", "success"), ("add", "success"),
+          ("rg!", "success"), ("bk", "success"), ("cl:", "primary"), ("cfg:", "primary"), ("srv", "primary"),
+          ("c:", None))
+
+
+def style_of(data: str) -> str | None:
+    return next((style for prefix, style in STYLES if data.startswith(prefix)), None)
+
+
 def kb(*rows) -> InlineKeyboardMarkup:
-    """rows: списки пар (текст, callback_data)."""
+    """rows: списки пар (текст, callback_data). Цвет кнопки определяется действием."""
     return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=t, callback_data=d) for t, d in row] for row in rows])
+        [InlineKeyboardButton(text=t, callback_data=d, style=style_of(d)) for t, d in row] for row in rows])
 
 
 async def show(callback, text: str, markup=None) -> None:

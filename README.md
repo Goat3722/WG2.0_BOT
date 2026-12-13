@@ -32,6 +32,12 @@ Telegram-бот и мини-приложение поверх `/root/awg/manage_
 Чтобы клиенты не получали новые конфиги после переноса, сохраните тот же домен и переведите его DNS
 на новый сервер. Старый сервер после этого выключите.
 
+## Мини-приложение
+Исходники в `frontend/` (React 19, Tailwind 4), готовая сборка в `webapp/` лежит в репозитории, серверу Node не нужен.
+Пересобрать после правок (Node 24): `cd frontend && npm ci && npm run build`.
+Стекло: [liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT), файлы в `frontend/src/components/liquid-glass` не меняются.
+Маршруты берутся из [iplist.opencck.org](https://iplist.opencck.org) ([rekryt/iplist](https://github.com/rekryt/iplist), MIT).
+
 ## Как что устроено
 - Root-действия только через `helper/awgbot-helper`.
 - Отключение клиента и лимиты: таблица nftables `inet awgbot`, конфиги и ключи не меняются.

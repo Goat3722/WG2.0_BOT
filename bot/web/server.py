@@ -1,6 +1,7 @@
 """API мини-приложения. Роль проверяется на каждом запросе."""
 import base64
 import logging
+import socket
 import time
 from pathlib import Path
 
@@ -10,7 +11,8 @@ from aiohttp import web
 
 from bot.core.backup import send_backup, send_installer
 from bot.core.helper import HelperError
-from bot.core.service import Invalid, Service
+from bot.core.routes import Routes
+from bot.core.service import Invalid, Service, term_until
 from bot.core.ui import esc
 from bot.modules.backup import hour_of
 from bot.modules.server import system_info
@@ -19,7 +21,7 @@ from bot.web import auth
 log = logging.getLogger("awg-bot")
 STATIC = Path(__file__).resolve().parents[2] / "webapp"
 CTX = web.AppKey("ctx", dict)
-CSP = ("default-src 'self'; script-src 'self' https://telegram.org; img-src 'self' data:; "
+CSP = ("default-src 'self'; script-src 'self' https://telegram.org; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
        "object-src 'none'; base-uri 'none'; frame-ancestors https://web.telegram.org")
 
 
@@ -51,7 +53,9 @@ async def guard(request: web.Request, handler):
         log.error("API %s: %s", request.path, type(exc).__name__, exc_info=exc)
         response = web.json_response({"error": "Ошибка на сервере"}, status=500)
     response.headers.update({"Content-Security-Policy": CSP, "X-Content-Type-Options": "nosniff",
-                             "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
+                             "Referrer-Policy": "no-referrer",
+                             "Cache-Control": "public, max-age=31536000, immutable"
+                             if request.path.startswith("/static/assets/") else "no-store"})
     return response
 
 
@@ -100,7 +104,8 @@ async def client(request):
 async def add(request):
     ctx, data = request.app[CTX], await body(request)
     name = data.get("name")
-    await ctx["service"].add(name, data.get("term") or None, data.get("limit_gb") or 0)
+    term = term_until(data["until"]) if data.get("until") else data.get("term") or None
+    await ctx["service"].add(name, term, data.get("limit_gb") or 0)
     ctx["db"].log(request["uid"], "add", name)
     return web.json_response({"ok": True})
 
@@ -141,7 +146,10 @@ async def action(request):
         await service.rename(name, data.get("new"))
         target = f"{name} → {data.get('new')}"
     elif what == "expiry":
-        await service.expiry(name, data.get("mode"), data.get("term"))
+        if data.get("until"):
+            await service.expiry(name, "set", term_until(data["until"]))
+        else:
+            await service.expiry(name, data.get("mode"), data.get("term"))
     elif what == "limit":
         await service.set_limit(name, data.get("limit_gb"))
     elif what == "block":
@@ -153,6 +161,19 @@ async def action(request):
         raise Invalid("Неизвестное действие")
     ctx["db"].log(request["uid"], what, target)
     return web.json_response({"ok": True})
+
+
+async def routes_catalog(request):
+    return web.json_response(await request.app[CTX]["routes"].catalog())
+
+
+async def routes_send(request):
+    ctx, data = request.app[CTX], await body(request)
+    name, content, caption = await ctx["routes"].build(
+        data.get("sites"), data.get("format"), data.get("mode") or "nets")
+    await ctx["bot"].send_document(request["uid"], BufferedInputFile(content, filename=name), caption=esc(caption))
+    ctx["db"].log(request["uid"], "routes", name)
+    return web.json_response({"ok": True, "info": caption})
 
 
 async def settings(request):
@@ -198,9 +219,20 @@ async def settings_action(request):
     return web.json_response({"ok": True})
 
 
+def server_ip() -> str:
+    """Адрес, с которого сервер ходит в интернет; пакеты не отправляются."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("1.1.1.1", 53))
+            return sock.getsockname()[0]
+        except OSError:
+            return ""
+
+
 def build_app(bot, config, db, helper) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=64 * 1024)
-    app[CTX] = {"bot": bot, "config": config, "db": db, "helper": helper, "service": Service(helper, db)}
+    app[CTX] = {"bot": bot, "config": config, "db": db, "helper": helper, "service": Service(helper, db),
+                "routes": Routes(server_ip())}
     app.router.add_post("/api/auth", login)
     app.router.add_get("/api/overview", overview)
     app.router.add_get("/api/clients", clients)
@@ -209,6 +241,8 @@ def build_app(bot, config, db, helper) -> web.Application:
     app.router.add_get("/api/clients/{name}/config", config_view)
     app.router.add_post("/api/clients/{name}/{action}", action)
     app.router.add_get("/api/settings", settings)
+    app.router.add_get("/api/routes", routes_catalog)
+    app.router.add_post("/api/routes/send", routes_send)
     app.router.add_post("/api/settings/{action}", settings_action)
 
     async def index(_):

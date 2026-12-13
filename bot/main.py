@@ -34,7 +34,7 @@ def build_menu(mods, role: str, domain: str = ""):
     markup = kb(*[items[i:i + 2] for i in range(0, len(items), 2)])
     if domain:
         markup.inline_keyboard.insert(0, [InlineKeyboardButton(
-            text="✨ Открыть панель", web_app=WebAppInfo(url=f"https://{domain}/"))])
+            text="✨ Открыть панель", style="primary", web_app=WebAppInfo(url=f"https://{domain}/"))])
     return markup
 
 

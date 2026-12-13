@@ -1,12 +1,15 @@
 """Всё управление клиентами: им пользуются и бот, и мини-приложение."""
+import math
 import re
 import time
+from datetime import datetime, timedelta
 
 from bot.core.helper import HelperError
 from bot.core.ui import online
 
 NAME_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}")
-TERMS = ("1h", "12h", "1d", "7d", "30d", "4w")
+TERM_RE = re.compile(r"[1-9][0-9]{0,5}[hdw]")
+MAX_DAYS = 36500
 GB = 1024 ** 3
 
 
@@ -20,6 +23,27 @@ def day(ago: int = 0) -> str:
 
 def month_start() -> str:
     return time.strftime("%Y-%m-01")
+
+
+def term_until(date: str, now: float | None = None) -> str:
+    """Дата «действует до» (включительно, по времени сервера) -> срок в часах."""
+    try:
+        end = datetime.strptime(str(date), "%Y-%m-%d") + timedelta(days=1)
+        seconds = end.timestamp() - (now or time.time())
+    except (ValueError, OverflowError):
+        raise Invalid("Неверная дата") from None
+    if not 0 < seconds <= MAX_DAYS * 86400:
+        raise Invalid("Дата должна быть не в прошлом и не дальше 100 лет")
+    return f"{math.ceil(seconds / 3600)}h"
+
+
+def check_term(term) -> str:
+    if not isinstance(term, str) or not TERM_RE.fullmatch(term):
+        raise Invalid("Недопустимый срок")
+    hours = int(term[:-1]) * {"h": 1, "d": 24, "w": 168}[term[-1]]
+    if hours > MAX_DAYS * 24:
+        raise Invalid("Срок не больше 100 лет. Для вечного доступа выберите «Навсегда»")
+    return term
 
 
 def check_name(name) -> str:
@@ -74,8 +98,8 @@ class Service:
 
     async def add(self, name: str, term: str | None = None, limit_gb: float = 0) -> None:
         check_name(name)
-        if term and term not in TERMS:
-            raise Invalid("Недопустимый срок")
+        if term:
+            check_term(term)
         limit = self._limit(limit_gb)
         await self._change("add", name, *([term] if term else []))
         self.db.drop_client(name)  # история прежнего клиента с этим именем не наследуется
@@ -95,8 +119,8 @@ class Service:
     async def expiry(self, name: str, mode: str, term: str | None = None) -> None:
         if mode == "clear":
             await self._change("expiry", check_name(name), "clear")
-        elif mode in ("set", "extend") and term in TERMS:
-            await self._change("expiry", check_name(name), mode, term)
+        elif mode in ("set", "extend"):
+            await self._change("expiry", check_name(name), mode, check_term(term))
         else:
             raise Invalid("Недопустимый срок")
 

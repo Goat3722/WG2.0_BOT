@@ -20,7 +20,7 @@ def test_allowed_commands():
 @pytest.mark.parametrize("args", [
     [], ["restore", "x"], ["modify", "a", "DNS", "1.1.1.1"], ["uninstall"], ["list", "--json"],
     ["add", "-x"], ["add", "a b"], ["add", "../etc"], ["add", "a;id"], ["add", "a\n"],
-    ["add", "имя"], ["add", "a" * 64], ["add", "ok", "99d"], ["remove", "a", "b"],
+    ["add", "имя"], ["add", "a" * 64], ["add", "ok", "99y"], ["remove", "a", "b"],
     ["remove", "--yes"], ["restart", "now"],
 ])
 def test_refused(args):

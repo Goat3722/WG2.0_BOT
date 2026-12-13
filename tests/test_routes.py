@@ -1,0 +1,74 @@
+"""Сроки с датой, маршруты и цвета кнопок."""
+import asyncio
+import io
+import time
+import zipfile
+
+import pytest
+
+from bot.core.routes import Routes
+from bot.core.service import Invalid, check_term, term_until
+from bot.core.ui import kb
+from tests.test_full import OWNER, web
+from tests.test_helper import helper
+
+
+def test_terms():
+    now = time.mktime(time.strptime("2027-03-10 12:00", "%Y-%m-%d %H:%M"))
+    assert term_until("2027-03-10", now) == "12h"
+    assert term_until("2027-03-20", now) in ("252h", "251h", "253h")  # переход на летнее время
+    for bad in ("2027-03-09", "2200-01-01", "завтра", "", "2027-13-01"):
+        with pytest.raises(Invalid):
+            term_until(bad, now)
+    assert check_term("45d") == "45d"
+    for bad in ("0d", "10y", "99999w", "1d; id", None):
+        with pytest.raises(Invalid):
+            check_term(bad)
+    assert helper.build(["add", "a", "1234h"])[0][2] == "--expires=1234h"
+    with pytest.raises(helper.Refused):
+        helper.build(["add", "a", "0h"])
+
+
+class FakeRoutes(Routes):
+    async def _get(self, params):
+        kind = params[0][1]
+        if kind == "group":
+            return {"a.com": "ai", "y.com": "youtube"}
+        sites = [v for _, v in params[1:]]
+        if kind == "domains":
+            return {s: [s, "cdn." + s, "bad name\n"] for s in sites}
+        return {s: ["8.8.0.0/24", "8.8.1.0/24", "10.0.0.0/8", "0.0.0.0/0", "93.184.0.0/16", "junk"] for s in sites}
+
+
+def test_routes_files():
+    routes = FakeRoutes("93.184.216.34")
+    name, data, _ = asyncio.run(routes.build(["a.com"], "bat"))
+    # соседние сети склеены; частные, нулевой маршрут и сеть с адресом сервера выброшены
+    assert data == b"route add 8.8.0.0 mask 255.255.254.0 0.0.0.0\r\n" and name.endswith(".bat")
+    assert asyncio.run(routes.build(["a.com"], "domains"))[1] == b"a.com\ncdn.a.com"
+    with zipfile.ZipFile(io.BytesIO(asyncio.run(routes.build(["a.com", "y.com"], "zip"))[1])) as z:
+        assert {"ai/a.com.bat", "youtube/y.com.domains.txt"} <= set(z.namelist())
+    for sites, kind in (([], "bat"), (["evil.com"], "bat"), ("a.com", "bat"), (["a.com"], "exe")):
+        with pytest.raises(Invalid):
+            asyncio.run(routes.build(sites, kind))
+
+
+def test_button_colors():
+    row = kb([("x", "rm!:1"), ("y", "add"), ("z", "cl:0"), ("m", "menu")]).inline_keyboard[0]
+    assert [b.style for b in row] == ["danger", "success", "primary", None]
+
+
+def test_web_until_and_routes(tmp_path):
+    async def scenario(client, login, env):
+        from bot.web.server import CTX
+        client.app[CTX]["routes"] = FakeRoutes()
+        owner = await login(OWNER)
+        res = await client.post("/api/clients", json={"name": "d", "until": "2099-01-01"}, headers=owner)
+        assert res.status == 200 and env.helper.calls[-1][2].endswith("h")
+        catalog = await (await client.get("/api/routes", headers=owner)).json()
+        assert [g["id"] for g in catalog] == ["ai", "youtube"]
+        env.session.calls.clear()
+        res = await client.post("/api/routes/send", json={"sites": ["a.com"], "format": "bat"}, headers=owner)
+        assert res.status == 200 and env.session.calls[0].chat_id == OWNER
+        assert (await client.get("/api/routes")).status == 401
+    web(tmp_path, scenario)

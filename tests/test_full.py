@@ -148,7 +148,7 @@ def test_friend_installer_has_no_secrets():
     assert b"MODE=install" in head
     with tarfile.open(fileobj=io.BytesIO(payload)) as tar:
         names = tar.getnames()
-    assert "code/deploy/setup.sh" in names and "code/webapp/app.js" in names
+    assert "code/deploy/setup.sh" in names and "code/webapp/index.html" in names
     assert all(n.startswith("code/") for n in names)
     assert not any(n.endswith((".sqlite", ".conf", ".key")) or n.endswith("/env") for n in names)
 

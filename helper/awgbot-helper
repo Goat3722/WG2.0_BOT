@@ -26,7 +26,7 @@ NFT = "/usr/sbin/nft"
 GPG = "/usr/bin/gpg"
 MAX_BACKUP = 20_000_000
 NAME_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}")
-EXPIRES = ("1h", "12h", "1d", "7d", "30d", "4w")
+EXPIRES_RE = re.compile(r"[1-9][0-9]{0,5}[hdw]")
 MAX_FILE = 1_000_000
 
 
@@ -53,12 +53,12 @@ def build(args):
         return ["rename", check_name(rest[0]), check_name(rest[1]), "--json"], True
     if cmd == "expiry" and len(rest) == 2 and rest[1] == "clear":
         return ["expiry", check_name(rest[0]), "clear", "--json"], True
-    if cmd == "expiry" and len(rest) == 3 and rest[1] in ("set", "extend") and rest[2] in EXPIRES:
+    if cmd == "expiry" and len(rest) == 3 and rest[1] in ("set", "extend") and EXPIRES_RE.fullmatch(rest[2]):
         return ["expiry", check_name(rest[0]), rest[1], rest[2], "--json"], True
     if cmd == "add" and len(rest) in (1, 2):
         out = ["add", check_name(rest[0])]
         if len(rest) == 2:
-            if rest[1] not in EXPIRES:
+            if not EXPIRES_RE.fullmatch(rest[1]):
                 raise Refused("недопустимый срок")
             out.append("--expires=" + rest[1])
         return out + ["--json"], True
