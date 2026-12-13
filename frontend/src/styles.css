@@ -38,15 +38,12 @@ body {
 .title { font-size: 13px; font-weight: 600; color: var(--hint); margin: 22px 4px 8px; }
 .field { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); padding: 11px 14px; font-size: 16px; color: var(--text); outline: none; }
 .field:focus { border-color: var(--accent); }
-.btn { display: block; width: 100%; border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 600; background: var(--soft); color: var(--text); }
+.btn { display: block; width: 100%; border-radius: 12px; padding: 12px 6px; font-size: 14px; font-weight: 600; background: var(--soft); color: var(--text); }
 .btn:active { opacity: .7; }
 .btn:disabled { opacity: .5; }
+.row3 .btn { font-size: 13px; white-space: nowrap; padding-inline: 2px; }
 .btn-main { background: var(--accent); color: #fff; }
 .btn-danger { color: var(--danger); }
 .chip { border-radius: 999px; background: var(--soft); padding: 8px 14px; font-size: 14px; }
 .chip[aria-pressed=true] { background: var(--accent); color: #fff; }
-.chip-split { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; }
-.chip-split > button { display: flex; align-items: center; padding: 8px 12px; }
-.chip-split > button:first-child { padding-left: 14px; }
-.chip-split > button + button { border-left: 1px solid rgb(128 128 128 / .3); }
 .line + .line { border-top: 1px solid var(--line); }

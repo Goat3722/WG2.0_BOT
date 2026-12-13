@@ -2,6 +2,15 @@
 
 Telegram-бот и мини-приложение поверх `/root/awg/manage_amneziawg.sh` (AmneziaWG).
 
+<table><tr>
+<td><img src="docs/screenshots/home.png" width="200" alt="Обзор"></td>
+<td><img src="docs/screenshots/clients.png" width="200" alt="Клиенты"></td>
+<td><img src="docs/screenshots/term.png" width="200" alt="Срок клиента"></td>
+<td><img src="docs/screenshots/routes.png" width="200" alt="Маршруты"></td>
+</tr></table>
+
+*Данные на скриншотах выдуманные.*
+
 - Настройки и секреты: `/etc/awg-bot/env` (600, root). После правки: `systemctl restart awg-bot`.
 - Установка и обновление на этом сервере: `bash deploy/install.sh`
 - Тесты: `./venv/bin/python -m pytest -q`
@@ -67,3 +76,13 @@ Telegram-бот и мини-приложение поверх `/root/awg/manage_
 - Root-действия только через `helper/awgbot-helper`.
 - Отключение клиента и лимиты: таблица nftables `inet awgbot`, конфиги и ключи не меняются.
 - Мини-приложение: aiohttp на 127.0.0.1:8080, HTTPS даёт Caddy.
+
+## Поблагодарить автора
+
+USDT (сеть TRC20):
+
+    TVF1n11vEdgrETvwZzF6MGiyCGxkZv8nvZ
+
+Bitcoin (сеть BTC):
+
+    bc1qrgf97yh8x7ylm28xym3n3cnypqd7h6k3sxfzan
