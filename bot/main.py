@@ -107,11 +107,16 @@ async def run():
     db = DB(config.db_path)
     bot = Bot(config.token, default=DefaultBotProperties(parse_mode="HTML"))
     dp = build_dispatcher(config, db, Helper(config.helper))
-    task = asyncio.create_task(reaper(bot, db))
+    ctx = {"bot": bot, "config": config, "db": db, "helper": dp["helper"]}
+    tasks = [asyncio.create_task(reaper(bot, db))]
+    # Модуль с функцией background получает свою фоновую задачу
+    tasks += [asyncio.create_task(m.background(**ctx))
+              for m in load_modules() if hasattr(m, "background")]
     try:
         await dp.start_polling(bot, allowed_updates=["message", "callback_query"])
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
 
 
 if __name__ == "__main__":

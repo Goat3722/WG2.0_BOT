@@ -5,6 +5,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY, added_at INTEGER);
 CREATE TABLE IF NOT EXISTS audit (ts INTEGER, user_id INTEGER, action TEXT, target TEXT, result TEXT);
 CREATE TABLE IF NOT EXISTS refs (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL);
+CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS doomed (chat_id INTEGER, message_id INTEGER, delete_at INTEGER);
 """
 
@@ -46,3 +47,13 @@ class DB:
     def forget(self, chat_id: int, message_id: int) -> None:
         self.conn.execute("DELETE FROM doomed WHERE chat_id = ? AND message_id = ?",
                           (chat_id, message_id))
+
+    def get(self, key: str) -> str | None:
+        row = self.conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else None
+
+    def set(self, key: str, value: str | None) -> None:
+        if value is None:
+            self.conn.execute("DELETE FROM state WHERE key = ?", (key,))
+        else:
+            self.conn.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (key, value))

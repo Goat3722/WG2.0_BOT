@@ -11,6 +11,11 @@ import sys
 AWG_DIR = "/root/awg"
 MANAGE = AWG_DIR + "/manage_amneziawg.sh"
 LOCK = "/run/awgbot-helper.lock"
+ENV_FILE = "/etc/awg-bot/env"
+AGE = "/usr/bin/age"
+RECIPIENT_RE = re.compile(r"age1[0-9a-z]{58}")
+BACKUP_RE = re.compile(r"awg_backup_[0-9_.-]+\.tar\.gz")
+MAX_BACKUP = 20_000_000
 NAME_RE = re.compile(r"[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}")
 EXPIRES = ("1h", "12h", "1d", "7d", "30d", "4w")
 MAX_FILE = 1_000_000
@@ -88,10 +93,43 @@ def run_manage(argv, mutating):
     return res.stdout.strip()
 
 
+def recipient():
+    """Открытый ключ берётся только из root-файла: бот не может подставить свой."""
+    try:
+        with open(ENV_FILE) as fh:
+            for line in fh:
+                key, _, value = line.strip().partition("=")
+                if key == "BACKUP_AGE_RECIPIENT":
+                    value = value.strip().strip("'\"")
+                    if RECIPIENT_RE.fullmatch(value):
+                        return value
+    except OSError:
+        pass
+    raise Refused("не задан открытый ключ BACKUP_AGE_RECIPIENT")
+
+
+def backup():
+    """Делает бэкап и отдаёт его только в зашифрованном виде."""
+    key = recipient()
+    result = json.loads(run_manage(["backup", "--json"], True))
+    if not result.get("ok"):
+        return {"ok": False, "error": "скрипт управления не сделал бэкап"}
+    path = os.path.realpath(result.get("path", ""))
+    name = os.path.basename(path)
+    if os.path.dirname(path) != os.path.realpath(AWG_DIR + "/backups") or not BACKUP_RE.fullmatch(name):
+        return {"ok": False, "error": "неожиданный путь бэкапа"}
+    res = subprocess.run([AGE, "-r", key, path], capture_output=True, timeout=120)
+    if res.returncode or not res.stdout or len(res.stdout) > MAX_BACKUP:
+        return {"ok": False, "error": "шифрование не удалось"}
+    return {"ok": True, "name": name + ".age", "data": base64.b64encode(res.stdout).decode()}
+
+
 def main(args):
     try:
         if len(args) == 2 and args[0] == "files":
             print(json.dumps(client_files(args[1])))
+        elif args == ["backup"]:
+            print(json.dumps(backup()))
         else:
             print(run_manage(*build(args)))
     except Refused as exc:
