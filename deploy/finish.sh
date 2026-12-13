@@ -12,6 +12,14 @@ CONF=/etc/amnezia/amneziawg/awg0.conf
 apt-get update -q
 apt-get install -y -q python3-venv git gnupg nftables qrencode
 
+# Обновлённое ядро заработает после будущей перезагрузки: модуль должен быть собран и под него
+newest=$(ls /lib/modules | sort -V | tail -1)
+[ -e "/lib/modules/$newest/build" ] || apt-get install -y -q "linux-headers-$newest" || true
+dkms autoinstall -k "$newest" || true
+kernel_note=
+modinfo -k "$newest" amneziawg >/dev/null 2>&1 \
+    || kernel_note=" ⚠️ Модуль не собрался под новое ядро $newest: не перезагружайте сервер, смотрите /var/log/vpn-setup.log"
+
 if [ -f "$DATA/awg_backup.tar.gz" ] && [ ! -e "$DEST/restored" ]; then
     nic=$(ip -4 route show default | awk '{print $5; exit}')
     install -d -m 700 /root/awg/backups
@@ -61,7 +69,7 @@ rm -f /etc/systemd/system/vpn-setup.service
 curl -sS -m 20 -K - >/dev/null <<CURL || true
 url = "https://api.telegram.org/bot$BOT_TOKEN/sendMessage"
 data = "chat_id=$OWNER_ID"
-data-urlencode = "text=✅ Установка VPN завершена. Напишите /start"
+data-urlencode = "text=✅ Установка VPN завершена. Напишите /start$kernel_note"
 CURL
 rm -rf "$DEST"
 echo "=== ГОТОВО $(date -Is)"
