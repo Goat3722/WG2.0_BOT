@@ -115,5 +115,72 @@ def test_bot_screens(tmp_path, monkeypatch):
     env.press(OWNER, "look:title")
     env.send(OWNER, "Дом")
     assert dashboard.prefs(env.db)["title"] == "Дом"
-    sent = [c.document.filename for c in env.press(OWNER, "rt:ai") if hasattr(c, "document")]
+    sent = [c.document.filename for c in env.press(OWNER, "rta:ai") if hasattr(c, "document")]
     assert sent == ["Нейросети.bat"]
+
+
+def test_helper_cache_and_single_process():
+    from bot.core.helper import Helper
+
+    class Slow(Helper):
+        calls: list = []
+
+        async def _exec(self, *args, stdin=None):
+            self.calls.append(args)
+            await asyncio.sleep(0.01)
+            return [] if args[0] != "add" else {"ok": True}
+
+    async def scenario():
+        helper = Slow(("x",))
+        await asyncio.gather(*[helper.query("list") for _ in range(5)])
+        await helper.query("list")
+        assert helper.calls == [("list",)]
+        await helper.change("add", "n")  # изменение сбрасывает кэш
+        await helper.query("list")
+        assert helper.calls == [("list",), ("add", "n"), ("list",)]
+        reading = asyncio.create_task(helper.query("stats"))
+        await asyncio.sleep(0.002)
+        helper.forget()  # пока читали, что-то поменялось: ответ не кэшируется
+        await reading
+        assert "stats" not in helper.cache
+    asyncio.run(scenario())
+
+
+def test_routes_cache_per_site():
+    class Counting(FakeRoutes):
+        asked: list = []
+
+        async def _get(self, params):
+            self.asked.append([v for _, v in params])
+            return await super()._get(params)
+
+    routes = Counting()
+    asyncio.run(routes.build(["a.com"], "bat"))
+    asyncio.run(routes.build(["a.com", "b.com"], "bat"))
+    assert routes.asked == [["group"], ["cidr4", "a.com"], ["cidr4", "b.com"]]
+
+
+def test_batch_and_prune(tmp_path):
+    from bot.core.db import DB
+    db = DB(str(tmp_path / "d.sqlite"))
+    with pytest.raises(RuntimeError):
+        with db.batch():
+            db.add_admin(1)
+            raise RuntimeError
+    assert db.admins() == []
+    db.log(1, "x")
+    db.prune(time.time() + 200 * 86400)
+    assert db.journal() == []
+
+
+def test_bot_single_service(tmp_path, monkeypatch):
+    from bot.modules import routes as routes_module
+    from tests.test_bot import Env
+
+    env = Env(tmp_path)
+    monkeypatch.setattr(routes_module, "routes", FakeRoutes())
+    buttons = [b.callback_data for c in env.press(OWNER, "rt:ai") if getattr(c, "reply_markup", None)
+               for row in c.reply_markup.inline_keyboard for b in row]
+    assert {"rta:ai", "rv:a.com", "rv:b.com"} <= set(buttons)
+    for data, name in (("rv:b.com", "b.com.bat"), ("rta:ai", "Нейросети.bat")):
+        assert [c.document.filename for c in env.press(OWNER, data) if hasattr(c, "document")] == [name]

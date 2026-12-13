@@ -1,10 +1,10 @@
-import { date, duration, size, type Client, type Day } from '../api'
+import { date, duration, size, type Day } from '../api'
 import { Btn, Chart, Loading, Row, Title, useLoad } from '../ui'
 
 type Overview = {
   title: string; note: string; blocks: string[]; ok: boolean; endpoint: string; port: number; protocol: string
   total: number; online: string[]; blocked: number; today: number; week: number; month: number; month_online: number
-  top: [string, number][]; expiring: [string, number][]; clients: Client[]; history: Day[]
+  top: [string, number][]; expiring: [string, number][]; history: Day[]
   bot?: { uptime: number; admins: number; backup_last: string | null; actions: number }
   system: { uptime: number; load: number[]; cpus: number; mem_used: number; mem_total: number; disk_used: number; disk_total: number; reboot: boolean }
 }

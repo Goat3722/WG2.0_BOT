@@ -14,6 +14,11 @@ old() { [ -f "$DATA/env" ] && sed -n "s/^$1=//p" "$DATA/env" | tail -1 || true; 
 case "$(systemd-detect-virt || true)" in openvz|lxc*) die "нужна виртуализация KVM, не OpenVZ/LXC" ;; esac
 [ ! -e /etc/amnezia/amneziawg/awg0.conf ] || die "AmneziaWG здесь уже установлен. Нужен чистый сервер"
 
+disk_free=$(df -Pm / | awk 'NR==2{print $4}')
+[ "$disk_free" -ge 3000 ] || die "мало места на диске: свободно ${disk_free} МБ, нужно хотя бы 3000 МБ"
+ram=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+[ "$ram" -ge 850 ] || echo "ВНИМАНИЕ: памяти ${ram} МБ. Рекомендуется от 1 ГБ, иначе установка или бот могут не уместиться."
+
 ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 # Порт, по которому вы подключены сейчас, надёжнее настройки sshd: фаервол оставит открытым именно его
 ssh_port=$(echo "${SSH_CONNECTION:-}" | awk '{print $4}')

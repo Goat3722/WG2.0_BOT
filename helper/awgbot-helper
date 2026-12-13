@@ -14,6 +14,8 @@ import io
 
 AWG_DIR = "/root/awg"
 MANAGE = AWG_DIR + "/manage_amneziawg.sh"
+SERVER_CONF = "/etc/amnezia/amneziawg/awg0.conf"
+AWG = "/usr/bin/awg"
 LOCK = "/run/awgbot-helper.lock"
 ENV_FILE = "/etc/awg-bot/env"
 PASSWORD_RE = re.compile(r"[A-Za-z0-9_.!@#%+=-]{8,64}")
@@ -45,7 +47,7 @@ def build(args):
     if not args:
         raise Refused("нет команды")
     cmd, rest = args[0], args[1:]
-    if cmd in ("list", "stats", "check") and not rest:
+    if cmd == "check" and not rest:
         return [cmd, "--json"], False
     if cmd == "restart" and not rest:
         return ["restart", "--yes", "--json"], True
@@ -70,7 +72,9 @@ def build(args):
 
 
 def read_client_file(name, suffix):
-    path = f"{AWG_DIR}/{name}{suffix}"
+    path = f"{AWG_DIR}/clients/{name}{suffix}"
+    if not os.path.isfile(path):
+        path = f"{AWG_DIR}/{name}{suffix}"
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
@@ -106,6 +110,81 @@ def run_manage(argv, mutating):
         return json.dumps({"ok": False, "error": "скрипт управления не вернул JSON",
                            "rc": res.returncode})
     return res.stdout.strip()
+
+
+# --- быстрое чтение ---
+# Скрипт управления тратит на list и stats около 20 мс на клиента (секунды при сотнях).
+# Читаем те же файлы напрямую; всё, что меняет конфиги, по-прежнему делает только скрипт.
+
+def peers():
+    """{имя: публичный ключ} из конфига сервера."""
+    found, name = {}, None
+    with open(SERVER_CONF) as fh:
+        for line in fh:
+            if line.startswith("#_Name = "):
+                name = line[9:].strip()
+            elif name and line.startswith("PublicKey = "):
+                if NAME_RE.fullmatch(name):
+                    found[name] = line[12:].strip()
+                name = None
+    return found
+
+
+def expires_at(name):
+    try:
+        with open(f"{AWG_DIR}/expiry/{name}") as fh:
+            value = fh.read(32).strip()
+    except OSError:
+        return None
+    return int(value) if value.isascii() and value.isdigit() else None
+
+
+def awg_show(what):
+    return subprocess.run([AWG, "show", "awg0", what], capture_output=True, text=True,
+                          check=True, timeout=10).stdout
+
+
+def read_list():
+    return [{"name": n, "ip": client_ip(n) or "?", "expires_at": expires_at(n)} for n in sorted(peers())]
+
+
+def read_stats():
+    names = {key: name for name, key in peers().items()}
+    out = []
+    for line in awg_show("dump").splitlines()[1:]:
+        fields = line.split("\t")
+        if len(fields) < 8 or fields[0] not in names:
+            continue
+        handshake, rx, tx = (int(v) if v.isdigit() else 0 for v in fields[4:7])
+        out.append({"name": names[fields[0]], "rx": rx, "tx": tx, "last_handshake": handshake})
+    return out
+
+
+def read_info():
+    """Краткое состояние для главного экрана. Полная диагностика — команда check."""
+    cfg = {}
+    with open(AWG_DIR + "/awgsetup_cfg.init") as fh:
+        for line in fh:
+            key, _, value = line.strip().removeprefix("export ").partition("=")
+            cfg[key] = value.strip("'\"")
+    try:
+        port = int(awg_show("listen-port"))
+    except (subprocess.SubprocessError, ValueError):
+        port = None
+    active = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "awg-quick@awg0"],
+                            timeout=20).returncode == 0
+    return {"ok": port is not None, "service": {"active": active},
+            "port": {"number": port or cfg.get("AWG_PORT")},
+            "protocol": cfg.get("AWG_PROTOCOL"), "endpoint": cfg.get("AWG_ENDPOINT")}
+
+
+READS = {"list": read_list, "stats": read_stats, "info": read_info}
+
+
+def read(command):
+    with open(LOCK, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_SH)
+        return READS[command]()
 
 
 def load_blocked():
@@ -247,6 +326,8 @@ def main(args):
             print(json.dumps(set_password(sys.stdin.readline().rstrip("\n"))))
         elif len(args) == 2 and args[0] in ("block", "unblock"):
             print(json.dumps(set_blocked(check_name(args[1]), args[0] == "block")))
+        elif len(args) == 1 and args[0] in READS:
+            print(json.dumps(read(args[0])))
         elif args == ["sync-blocked"]:
             print(json.dumps(set_blocked("", None)))
         else:

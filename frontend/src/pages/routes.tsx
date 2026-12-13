@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { GlassTabs } from '../components/liquid-glass/glass-tabs'
 import { api } from '../api'
-import { Btn, Loading, toast, useLoad } from '../ui'
+import { Btn, Loading, run, toast, useLoad } from '../ui'
 
 type Group = { id: string; title: string; sites: string[] }
 type Format = 'bat' | 'domains' | 'zip'
@@ -13,6 +13,7 @@ export function RoutesPage() {
   const [open, setOpen] = useState('')
   const [query, setQuery] = useState('')
   const [mode, setMode] = useState<'nets' | 'ips'>('nets')
+  const [busy, setBusy] = useState('')
   if (!data) return <Loading error={error} />
   const q = query.trim().toLowerCase()
   const toggle = (sites: string[], on: boolean) => {
@@ -48,8 +49,17 @@ export function RoutesPage() {
                 <span>{g.title}</span><span className="hint">{count ? `${count} из ` : ''}{g.sites.length} {expanded ? '▴' : '▾'}</span>
               </button>
               {expanded && <>
+                <p className="hint mt-2">Название — отметить, стрелка — скачать только этот сервис.</p>
                 <div className="my-3 flex flex-wrap gap-2">
-                  {sites.map(s => <button key={s} className="chip" aria-pressed={picked.has(s)} onClick={() => toggle([s], !picked.has(s))}>{s}</button>)}
+                  {sites.map(s => (
+                    <span key={s} className="chip chip-split" aria-pressed={picked.has(s)}>
+                      <button type="button" aria-pressed={picked.has(s)} onClick={() => toggle([s], !picked.has(s))}>{s}</button>
+                      <button type="button" aria-label={`Скачать ${s}`} disabled={!!busy}
+                        onClick={async () => { setBusy(s); await run(() => send('bat', [s])); setBusy('') }}>
+                        {busy === s ? '…' : <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 4v11m-5-5l5 5 5-5M5 20h14" /></svg>}
+                      </button>
+                    </span>
+                  ))}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <Btn onClick={() => toggle(sites, !sites.every(s => picked.has(s)))}>{sites.every(s => picked.has(s)) ? 'Снять все' : 'Выбрать все'}</Btn>

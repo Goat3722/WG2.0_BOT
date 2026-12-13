@@ -1,1 +1,3 @@
 awgbot ALL=(root) NOPASSWD: /usr/local/sbin/awgbot-helper
+# Фоновые проверки идут каждую минуту: без этого журнал забит сессиями PAM
+Defaults:awgbot !pam_session

@@ -84,7 +84,9 @@ async def login(request):
 
 async def overview(request):
     ctx = request.app[CTX]
-    return web.json_response(await dashboard.summary(request["role"], ctx["db"], ctx["config"], ctx["helper"]))
+    out = await dashboard.summary(request["role"], ctx["db"], ctx["config"], ctx["helper"])
+    del out["clients"]  # главный экран их не показывает, а при сотнях клиентов это лишние килобайты
+    return web.json_response(out)
 
 
 async def clients(request):

@@ -1,4 +1,5 @@
 """Всё управление клиентами: им пользуются и бот, и мини-приложение."""
+import asyncio
 import math
 import re
 import time
@@ -58,13 +59,14 @@ class Service:
         self.db = db
 
     async def clients(self) -> list[dict]:
-        listed = await self.helper.query("list")
-        stats = {s["name"]: s for s in await self.helper.query("stats")}
+        listed, stats = await asyncio.gather(self.helper.query("list"), self.helper.query("stats"))
+        stats = {s["name"]: s for s in stats}
+        metas = self.db.metas()
         month, total = self.db.totals(month_start()), self.db.totals("0")
         out = []
         for c in listed:
             name, s = c["name"], stats.get(c["name"], {})
-            meta = self.db.meta(name)
+            meta = metas.get(name) or {"limit_bytes": 0, "blocked": "", "last_seen": 0}
             m, a = month.get(name, (0, 0, 0)), total.get(name, (0, 0, 0))
             out.append({
                 "name": name, "ip": c.get("ip"), "expires_at": c.get("expires_at"),
@@ -144,19 +146,21 @@ class Service:
         await self.enforce_limits()
 
     async def collect(self, step: int = 60) -> None:
-        listed = {c["name"] for c in await self.helper.query("list")}
-        for s in await self.helper.query("stats"):
-            if s["name"] in listed:
-                last = s.get("last_handshake", 0)
-                self.db.sample(s["name"], s.get("rx", 0), s.get("tx", 0), online(last), last, day(), step)
+        listed, stats = await asyncio.gather(self.helper.query("list"), self.helper.query("stats"))
+        listed, today = {c["name"] for c in listed}, day()
+        with self.db.batch():
+            for s in stats:
+                if s["name"] in listed:
+                    last = s.get("last_handshake", 0)
+                    self.db.sample(s["name"], s.get("rx", 0), s.get("tx", 0), online(last), last, today, step)
 
     async def enforce_limits(self) -> list[tuple[str, bool]]:
         """Отключает превысивших месячный лимит и возвращает тех, у кого он снова не превышен."""
-        used = self.db.totals(month_start())
+        used, metas = self.db.totals(month_start()), self.db.metas()
         changes = []
         for c in await self.helper.query("list"):
             name = c["name"]
-            meta = self.db.meta(name)
+            meta = metas.get(name) or {"limit_bytes": 0, "blocked": ""}
             rx, tx, _ = used.get(name, (0, 0, 0))
             over = bool(meta["limit_bytes"]) and rx + tx >= meta["limit_bytes"]
             try:

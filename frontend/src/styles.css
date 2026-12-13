@@ -1,4 +1,24 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
+/* Только файлы, которые реально импортируются: при новом компоненте набора добавить сюда (см. README) */
+@source './api.ts';
+@source './components/liquid-glass/controls/Switch.tsx';
+@source './components/liquid-glass/controls/glass/draw.ts';
+@source './components/liquid-glass/controls/glass/physics.ts';
+@source './components/liquid-glass/controls/glass/runtime.ts';
+@source './components/liquid-glass/controls/glass/tokens.ts';
+@source './components/liquid-glass/controls/glass/useGlassCanvas.ts';
+@source './components/liquid-glass/controls/shared.ts';
+@source './components/liquid-glass/dom-snapshot.ts';
+@source './components/liquid-glass/engine.ts';
+@source './components/liquid-glass/glass-layer.tsx';
+@source './components/liquid-glass/glass-lens.tsx';
+@source './components/liquid-glass/glass-tabs.tsx';
+@source './main.tsx';
+@source './pages/clients.tsx';
+@source './pages/home.tsx';
+@source './pages/routes.tsx';
+@source './pages/settings.tsx';
+@source './ui.tsx';
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
@@ -25,4 +45,8 @@ body {
 .btn-danger { color: var(--danger); }
 .chip { border-radius: 999px; background: var(--soft); padding: 8px 14px; font-size: 14px; }
 .chip[aria-pressed=true] { background: var(--accent); color: #fff; }
+.chip-split { display: inline-flex; align-items: stretch; padding: 0; overflow: hidden; }
+.chip-split > button { display: flex; align-items: center; padding: 8px 12px; }
+.chip-split > button:first-child { padding-left: 14px; }
+.chip-split > button + button { border-left: 1px solid rgb(128 128 128 / .3); }
 .line + .line { border-top: 1px solid var(--line); }

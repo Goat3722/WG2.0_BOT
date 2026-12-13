@@ -30,9 +30,6 @@ class Routes:
 
     async def _get(self, params: list) -> dict:
         url = SOURCE + "?" + urlencode([("format", "json"), *params])
-        hit = self.cache.get(url)
-        if hit and time.time() - hit[0] < 6 * 3600:
-            return hit[1]
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=40)) as session:
                 async with session.get(url) as response:
@@ -42,12 +39,18 @@ class Routes:
                 raise ValueError
         except (aiohttp.ClientError, TimeoutError, ValueError):
             raise Invalid("Источник списков сейчас недоступен, попробуйте позже") from None
-        self.cache[url] = (time.time(), data)
         return data
+
+    async def known(self) -> dict:
+        """{сервис: категория}, обновляется раз в 6 часов."""
+        hit = self.cache.get("groups")
+        if not hit or time.time() - hit[0] >= 6 * 3600:
+            hit = self.cache["groups"] = (time.time(), await self._get([("data", "group")]))
+        return hit[1]
 
     async def catalog(self) -> list[dict]:
         groups: dict = {}
-        for site, group in sorted((await self._get([("data", "group")])).items()):
+        for site, group in sorted((await self.known()).items()):
             groups.setdefault(group, []).append(site)
         order = list(CATEGORIES)
         return [{"id": g, "title": CATEGORIES.get(g, g), "sites": groups[g]}
@@ -55,7 +58,7 @@ class Routes:
 
     async def check(self, sites) -> dict:
         """Оставляет только известные сервисы и возвращает {сайт: категория}."""
-        known = await self._get([("data", "group")])
+        known = await self.known()
         if not isinstance(sites, list) or not sites or not all(isinstance(s, str) and s in known for s in sites):
             raise Invalid("Выберите сервисы из списка")
         if len(sites) > MAX_SITES:
@@ -63,7 +66,14 @@ class Routes:
         return {s: known[s] for s in sorted(set(sites))}
 
     async def data(self, kind: str, sites) -> dict:
-        return await self._get([("data", kind), *[("site", s) for s in sites]])
+        """Кэш по одному сервису: скачивается только недостающее, память не растёт с числом наборов."""
+        now = time.time()
+        missing = [s for s in sites if now - self.cache.get((kind, s), (0,))[0] >= 6 * 3600]
+        if missing:
+            got = await self._get([("data", kind), *[("site", s) for s in missing]])
+            for site in missing:
+                self.cache[kind, site] = (now, got.get(site, []))
+        return {s: self.cache[kind, s][1] for s in sites}
 
     def networks(self, values) -> list:
         skip = ipaddress.ip_address(self.exclude) if self.exclude else None

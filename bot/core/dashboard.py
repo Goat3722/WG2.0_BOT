@@ -1,4 +1,5 @@
 """Главный экран бота и панели: название, статистика, что показывать."""
+import asyncio
 import time
 
 from bot.core.service import Invalid, Service, day, month_start
@@ -33,8 +34,7 @@ def save(db, title=None, note=None, blocks=None) -> None:
 
 async def summary(role: str, db, config, helper) -> dict:
     service = Service(helper, db)
-    check = await helper.query("check")
-    clients = await service.clients()
+    check, clients = await asyncio.gather(helper.query("info"), service.clients())
     history = service.history()
     traffic = lambda days: sum(d["rx"] + d["tx"] for d in history[-days:])
     used = lambda c: c["month_rx"] + c["month_tx"]
@@ -56,7 +56,7 @@ async def summary(role: str, db, config, helper) -> dict:
         since = int(time.time()) - 7 * 86400
         out["bot"] = {"uptime": time.time() - STARTED, "admins": len(db.admins()),
                       "backup_last": db.get("backup_last"),
-                      "actions": sum(1 for row in db.journal(1000) if row[0] >= since)}
+                      "actions": db.count_actions(since)}
     else:
         out["blocks"] = [b for b in out["blocks"] if b not in OWNER_BLOCKS]
     return out

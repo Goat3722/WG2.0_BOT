@@ -1,5 +1,6 @@
 import sqlite3
 import time
+from contextlib import contextmanager
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY, added_at INTEGER);
@@ -17,6 +18,23 @@ class DB:
     def __init__(self, path: str):
         self.conn = sqlite3.connect(path, isolation_level=None)
         self.conn.executescript(SCHEMA)
+
+    @contextmanager
+    def batch(self):
+        """Много записей одной транзакцией: один fsync вместо сотен. Внутри нельзя делать await."""
+        self.conn.execute("BEGIN")
+        try:
+            yield
+        except BaseException:
+            self.conn.execute("ROLLBACK")
+            raise
+        self.conn.execute("COMMIT")
+
+    def prune(self, now: float, days: int = 180) -> None:
+        self.conn.execute("DELETE FROM audit WHERE ts < ?", (int(now) - days * 86400,))
+
+    def count_actions(self, since: int) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM audit WHERE ts >= ?", (since,)).fetchone()[0]
 
     def admins(self) -> list[int]:
         return [r[0] for r in self.conn.execute("SELECT id FROM admins ORDER BY added_at")]
@@ -92,6 +110,10 @@ class DB:
         row = self.conn.execute("SELECT limit_bytes, blocked, last_seen FROM meta WHERE name = ?",
                                 (name,)).fetchone() or (0, "", 0)
         return {"limit_bytes": row[0], "blocked": row[1], "last_seen": row[2]}
+
+    def metas(self) -> dict:
+        return {r[0]: {"limit_bytes": r[1], "blocked": r[2], "last_seen": r[3]}
+                for r in self.conn.execute("SELECT name, limit_bytes, blocked, last_seen FROM meta")}
 
     def set_meta(self, name: str, **values) -> None:
         self.conn.execute("INSERT OR IGNORE INTO meta (name) VALUES (?)", (name,))

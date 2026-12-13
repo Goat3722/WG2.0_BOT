@@ -30,8 +30,11 @@ async def background(bot, config, db, helper):
     await runner.setup()
     try:
         await web.TCPSite(runner, "127.0.0.1", config.web_port).start()
+        known = None
         while True:  # новые админы получают кнопку без перезапуска
-            await set_buttons(bot, config, db)
-            await asyncio.sleep(300)
+            if known != db.admins():
+                known = db.admins()
+                await set_buttons(bot, config, db)
+            await asyncio.sleep(60)
     finally:
         await runner.cleanup()

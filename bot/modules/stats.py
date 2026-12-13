@@ -1,6 +1,7 @@
 """Раз в минуту копит трафик и время онлайн, следит за лимитами."""
 import asyncio
 import logging
+import time
 
 from aiogram import F, Router
 from aiogram.types import CallbackQuery
@@ -30,9 +31,12 @@ async def statistics(cb: CallbackQuery, role, db, config, helper):
 
 
 async def background(bot, config, db, helper):
-    service = Service(helper, db)
+    service, pruned = Service(helper, db), None
     while True:
         try:
+            if pruned != time.strftime("%Y-%m-%d"):
+                db.prune(time.time())
+                pruned = time.strftime("%Y-%m-%d")
             await service.collect()
             for name, blocked in await service.enforce_limits():
                 text = (f"⛔️ <b>{esc(name)}</b> исчерпал лимит трафика и отключён." if blocked
