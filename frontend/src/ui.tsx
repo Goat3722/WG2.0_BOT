@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { GlassButton } from './components/liquid-glass/glass-button'
 import { GlassTabs } from './components/liquid-glass/glass-tabs'
 import { api, size, tg, type Day, type Term } from './api'
-
-export const COLORS = {
-  violet: 'bg-violet-600 text-white', blue: 'bg-sky-600 text-white', green: 'bg-emerald-600 text-white',
-  orange: 'bg-orange-500 text-white', red: 'bg-rose-600 text-white',
-}
 
 let showToast: (text: string) => void = () => {}
 export function Toast() {
@@ -26,16 +20,16 @@ export async function run(work: () => Promise<unknown>) {
   catch (e) { toast((e as Error).message); tg.HapticFeedback.notificationOccurred('error') }
 }
 
-/** Стеклянная кнопка: пока действие идёт, повторно не нажимается. */
-export function Btn({ children, color = 'violet', onClick, className = '' }: {
-  children: ReactNode; color?: keyof typeof COLORS; onClick: () => Promise<unknown> | unknown; className?: string
+/** Пока действие идёт, повторно не нажимается. */
+export function Btn({ children, kind = 'plain', onClick }: {
+  children: ReactNode; kind?: 'plain' | 'main' | 'danger'; onClick: () => Promise<unknown> | unknown
 }) {
   const [busy, setBusy] = useState(false)
   return (
-    <GlassButton material="tinted" size="lg" disabled={busy} className={`w-full ${COLORS[color]} ${className}`}
+    <button type="button" disabled={busy} className={`btn ${kind === 'plain' ? '' : 'btn-' + kind}`}
       onClick={async () => { setBusy(true); await run(async () => onClick()); setBusy(false) }}>
       {busy ? '…' : children}
-    </GlassButton>
+    </button>
   )
 }
 
@@ -56,11 +50,11 @@ export const Row = ({ label, value }: { label: ReactNode; value: ReactNode }) =>
   <div className="line flex items-center justify-between gap-3 py-2.5"><span>{label}</span><span className="hint text-right">{value}</span></div>
 )
 export const Dot = ({ state }: { state: 'on' | 'off' | '' }) => (
-  <span className={`mr-2 inline-block size-2.5 shrink-0 rounded-full ${state === 'on' ? 'bg-emerald-500 shadow-[0_0_8px] shadow-emerald-400' : state === 'off' ? 'bg-rose-500' : 'bg-neutral-400/60'}`} />
+  <span className={`mr-2 inline-block size-2 shrink-0 rounded-full ${state === 'on' ? 'bg-(--accent)' : state === 'off' ? 'bg-(--danger)' : 'bg-neutral-400/50'}`} />
 )
 
-export function Chart({ history, value, title, format = size, gradient }: {
-  history: Day[]; value: (d: Day) => number; title: string; format?: (n: number) => string; gradient: string
+export function Chart({ history, value, title, format = size }: {
+  history: Day[]; value: (d: Day) => number; title: string; format?: (n: number) => string
 }) {
   const max = Math.max(1, ...history.map(value))
   return (
@@ -69,7 +63,7 @@ export function Chart({ history, value, title, format = size, gradient }: {
       <div className="mt-3 flex h-24 items-end gap-[2px]">
         {history.map(d => (
           <button key={d.day} aria-label={`${d.day}: ${format(value(d))}`} onClick={() => toast(`${d.day}: ${format(value(d))}`)}
-            className={`min-h-[3px] flex-1 rounded-full bg-gradient-to-t ${gradient}`} style={{ height: `${(value(d) / max) * 100}%` }} />
+            className="min-h-[3px] flex-1 rounded-sm bg-(--accent)" style={{ height: `${(value(d) / max) * 100}%` }} />
         ))}
       </div>
     </div>

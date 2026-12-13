@@ -6,7 +6,8 @@ import zipfile
 
 import pytest
 
-from bot.core.routes import Routes
+from bot.core import dashboard
+from bot.core.routes import Routes, file_name
 from bot.core.service import Invalid, check_term, term_until
 from bot.core.ui import kb
 from tests.test_full import OWNER, web
@@ -33,7 +34,7 @@ class FakeRoutes(Routes):
     async def _get(self, params):
         kind = params[0][1]
         if kind == "group":
-            return {"a.com": "ai", "y.com": "youtube"}
+            return {"a.com": "ai", "b.com": "ai", "y.com": "youtube"}
         sites = [v for _, v in params[1:]]
         if kind == "domains":
             return {s: [s, "cdn." + s, "bad name\n"] for s in sites}
@@ -42,15 +43,24 @@ class FakeRoutes(Routes):
 
 def test_routes_files():
     routes = FakeRoutes("93.184.216.34")
-    name, data, _ = asyncio.run(routes.build(["a.com"], "bat"))
+    build = lambda sites, kind: asyncio.run(routes.build(sites, kind))[0]
+    # один сервис — файл с его названием
+    [(name, data)] = build(["a.com"], "bat")
     # соседние сети склеены; частные, нулевой маршрут и сеть с адресом сервера выброшены
-    assert data == b"route add 8.8.0.0 mask 255.255.254.0 0.0.0.0\r\n" and name.endswith(".bat")
-    assert asyncio.run(routes.build(["a.com"], "domains"))[1] == b"a.com\ncdn.a.com"
-    with zipfile.ZipFile(io.BytesIO(asyncio.run(routes.build(["a.com", "y.com"], "zip"))[1])) as z:
-        assert {"ai/a.com.bat", "youtube/y.com.domains.txt"} <= set(z.namelist())
+    assert name == "a.com.bat" and data == b"route add 8.8.0.0 mask 255.255.254.0 0.0.0.0\r\n"
+    assert build(["a.com"], "domains") == [("a.com-domains.txt", b"a.com\ncdn.a.com")]
+    # несколько из категории — название категории; разные категории — разные файлы
+    assert [n for n, _ in build(["a.com", "b.com"], "bat")] == ["Нейросети.bat"]
+    assert [n for n, _ in build(["a.com", "y.com"], "bat")] == ["a.com.bat", "y.com.bat"]
+    [(name, data)] = build(["a.com", "b.com"], "zip")
+    assert name == "Нейросети.zip"
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        assert {"Нейросети/a.com.bat", "Нейросети/Нейросети.bat", "Нейросети/b.com-domains.txt"} <= set(z.namelist())
+    assert build(["a.com", "y.com"], "zip")[0][0] == "VPN-маршруты.zip"
+    assert file_name("../../e\nvil") == "evil"
     for sites, kind in (([], "bat"), (["evil.com"], "bat"), ("a.com", "bat"), (["a.com"], "exe")):
         with pytest.raises(Invalid):
-            asyncio.run(routes.build(sites, kind))
+            build(sites, kind)
 
 
 def test_button_colors():
@@ -72,3 +82,38 @@ def test_web_until_and_routes(tmp_path):
         assert res.status == 200 and env.session.calls[0].chat_id == OWNER
         assert (await client.get("/api/routes")).status == 401
     web(tmp_path, scenario)
+
+
+def test_home_screen_and_look(tmp_path):
+    async def scenario(client, login, env):
+        owner = await login(OWNER)
+        res = await client.post("/api/settings/look", json={"title": "  Мой <VPN> ", "note": "для семьи",
+                                                            "blocks": ["clients", "bot"]}, headers=owner)
+        assert res.status == 200
+        s = await (await client.get("/api/overview", headers=owner)).json()
+        assert s["title"] == "Мой <VPN>" and s["blocks"] == ["clients", "bot"] and s["bot"]["admins"] >= 0
+        text = dashboard.text(s)
+        assert "Мой &lt;VPN&gt;" in text and "<b>Бот</b>" in text and "<b>Сервер</b>" not in text
+        for bad in ({"title": "x" * 41}, {"blocks": ["nope"]}, {"note": 5}):
+            assert (await client.post("/api/settings/look", json=bad, headers=owner)).status == 400
+        await client.post("/api/settings/look", json={"title": ""}, headers=owner)
+        assert (await (await client.get("/api/settings", headers=owner)).json())["title"] == "Управление VPN"
+    web(tmp_path, scenario)
+
+
+def test_bot_screens(tmp_path, monkeypatch):
+    from bot.modules import routes as routes_module
+    from tests.test_bot import Env
+
+    env = Env(tmp_path)
+    monkeypatch.setattr(routes_module, "routes", FakeRoutes())
+    env.send(OWNER, "/start")
+    assert "Управление VPN" in env.texts() and "Последний бэкап" in env.texts()
+    for data in ("stat", "look", "look:t:server", "rt"):
+        env.press(OWNER, data)
+    assert "server" not in dashboard.prefs(env.db)["blocks"]
+    env.press(OWNER, "look:title")
+    env.send(OWNER, "Дом")
+    assert dashboard.prefs(env.db)["title"] == "Дом"
+    sent = [c.document.filename for c in env.press(OWNER, "rt:ai") if hasattr(c, "document")]
+    assert sent == ["Нейросети.bat"]

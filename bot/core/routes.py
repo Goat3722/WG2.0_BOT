@@ -2,6 +2,7 @@
 import io
 import ipaddress
 import json
+import socket
 import time
 import zipfile
 from urllib.parse import urlencode
@@ -12,13 +13,13 @@ from bot.core.service import Invalid
 
 SOURCE = "https://iplist.opencck.org/"
 CATEGORIES = {
-    "ai": "🤖 Нейросети", "youtube": "▶️ YouTube", "video": "🎬 Видео", "socials": "📱 Соцсети",
-    "messengers": "💬 Мессенджеры", "discord": "🎧 Discord", "music": "🎵 Музыка", "games": "🎮 Игры",
-    "tools": "🛠 Инструменты", "jetbrains": "🧩 JetBrains", "hosting": "🗄 Хостинги", "news": "📰 Новости",
-    "education": "🎓 Учёба", "art": "🎨 Творчество", "anime": "🌸 Аниме", "shop": "🛒 Магазины",
-    "finance": "💳 Финансы", "torrent": "🧲 Торренты", "casino": "🎰 Казино", "porn": "🔞 18+",
+    "ai": "Нейросети", "youtube": "YouTube", "video": "Видео", "socials": "Соцсети",
+    "messengers": "Мессенджеры", "discord": "Discord", "music": "Музыка", "games": "Игры",
+    "tools": "Инструменты", "jetbrains": "JetBrains", "hosting": "Хостинги", "news": "Новости",
+    "education": "Учёба", "art": "Творчество", "anime": "Аниме", "shop": "Магазины",
+    "finance": "Финансы", "torrent": "Торренты", "casino": "Казино", "porn": "18+",
 }
-MAX_SITES = 60
+MAX_SITES = 100
 MODES = {"nets": "cidr4", "ips": "ip4"}
 
 
@@ -76,31 +77,71 @@ class Routes:
                 nets.append(net)
         return list(ipaddress.collapse_addresses(nets))
 
-    async def build(self, sites, kind: str, mode: str = "nets") -> tuple[str, bytes, str]:
-        """(имя файла, содержимое, подпись). kind: bat, domains или zip."""
+    async def build(self, sites, kind: str, mode: str = "nets") -> tuple[list[tuple[str, bytes]], str]:
+        """([(имя файла, содержимое)], подпись). kind: bat, domains или zip.
+
+        Файл называется по сервису, а если из категории выбрано несколько — по категории.
+        """
         if kind not in ("bat", "domains", "zip") or mode not in MODES:
             raise Invalid("Неизвестный формат")
-        picked = await self.check(sites)
-        stamp = time.strftime("%Y-%m-%d")
+        groups: dict = {}
+        for site, group in (await self.check(sites)).items():
+            groups.setdefault(group, []).append(site)
+        picked = [s for members in groups.values() for s in members]
         ips = await self.data(MODES[mode], picked) if kind != "domains" else {}
         names = await self.data("domains", picked) if kind != "bat" else {}
-        if kind == "bat":
-            nets = self.networks(v for s in picked for v in ips.get(s, []))
-            if not nets:
-                raise Invalid("Для выбранного нет адресов")
-            warning = ". Это много: роутер может не принять файл, выберите меньше сервисов или «Подсети»" if len(nets) > 1000 else ""
-            return f"routes-{stamp}.bat", bat(nets), f"Маршрутов: {len(nets)}, сервисов: {len(picked)}{warning}"
+        titles = {g: file_name(members[0] if len(members) == 1 else CATEGORIES.get(g, g))
+                  for g, members in groups.items()}
+
+        def nets_of(members):
+            return self.networks(v for s in members for v in ips.get(s, []))
+
+        def domains_of(members):
+            return "\n".join(sorted({d for s in members for d in domains(names.get(s, []))})).encode()
+
         if kind == "domains":
-            found = sorted({d for s in picked for d in domains(names.get(s, []))})
-            return f"domains-{stamp}.txt", "\n".join(found).encode(), f"Доменов: {len(found)}"
+            return ([(f"{titles[g]}-domains.txt", domains_of(m)) for g, m in groups.items()],
+                    f"Сервисов: {len(picked)}")
+        if kind == "bat":
+            files, total, largest = [], 0, 0
+            for group, members in groups.items():
+                nets = nets_of(members)
+                if nets:
+                    files.append((f"{titles[group]}.bat", bat(nets)))
+                    total, largest = total + len(nets), max(largest, len(nets))
+            if not files:
+                raise Invalid("Для выбранного нет адресов")
+            warning = (". В файле больше 1000 строк: роутер может его не принять, выберите меньше сервисов"
+                       if largest > 1000 else "")
+            return files, f"Маршрутов: {total}{warning}"
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
-            for site, group in picked.items():
-                nets = self.networks(ips.get(site, []))
-                if nets:
-                    archive.writestr(f"{group}/{site}.bat", bat(nets))
-                archive.writestr(f"{group}/{site}.domains.txt", "\n".join(domains(names.get(site, []))))
-        return f"routes-{stamp}.zip", buf.getvalue(), f"Папки по категориям, сервисов: {len(picked)}"
+            for group, members in groups.items():
+                folder = file_name(CATEGORIES.get(group, group))
+                for site in members:
+                    if nets := nets_of([site]):
+                        archive.writestr(f"{folder}/{file_name(site)}.bat", bat(nets))
+                    archive.writestr(f"{folder}/{file_name(site)}-domains.txt", domains_of([site]))
+                if len(members) > 1 and (nets := nets_of(members)):
+                    archive.writestr(f"{folder}/{folder}.bat", bat(nets))
+        name = next(iter(titles.values())) if len(titles) == 1 else "VPN-маршруты"
+        return [(f"{name}.zip", buf.getvalue())], f"Папки по категориям, сервисов: {len(picked)}"
+
+
+def file_name(text: str) -> str:
+    """Имя приходит из чужого списка: без путей и служебных знаков."""
+    clean = "".join(c for c in str(text) if c.isalnum() or c in " .-_+@").strip(" .")
+    return clean[:80] or "routes"
+
+
+def server_ip() -> str:
+    """Адрес, с которого сервер ходит в интернет; пакеты не отправляются."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        try:
+            sock.connect(("1.1.1.1", 53))
+            return sock.getsockname()[0]
+        except OSError:
+            return ""
 
 
 def domains(values) -> list[str]:

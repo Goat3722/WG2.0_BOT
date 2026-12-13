@@ -1,7 +1,6 @@
 """API мини-приложения. Роль проверяется на каждом запросе."""
 import base64
 import logging
-import socket
 import time
 from pathlib import Path
 
@@ -9,13 +8,13 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile
 from aiohttp import web
 
+from bot.core import dashboard
 from bot.core.backup import send_backup, send_installer
 from bot.core.helper import HelperError
-from bot.core.routes import Routes
+from bot.core.routes import Routes, server_ip
 from bot.core.service import Invalid, Service, term_until
 from bot.core.ui import esc
 from bot.modules.backup import hour_of
-from bot.modules.server import system_info
 from bot.web import auth
 
 log = logging.getLogger("awg-bot")
@@ -85,10 +84,7 @@ async def login(request):
 
 async def overview(request):
     ctx = request.app[CTX]
-    service = ctx["service"]
-    check = await ctx["helper"].query("check")
-    return web.json_response({"check": check, "system": system_info(),
-                              "clients": await service.clients(), "history": service.history()})
+    return web.json_response(await dashboard.summary(request["role"], ctx["db"], ctx["config"], ctx["helper"]))
 
 
 async def clients(request):
@@ -169,17 +165,18 @@ async def routes_catalog(request):
 
 async def routes_send(request):
     ctx, data = request.app[CTX], await body(request)
-    name, content, caption = await ctx["routes"].build(
-        data.get("sites"), data.get("format"), data.get("mode") or "nets")
-    await ctx["bot"].send_document(request["uid"], BufferedInputFile(content, filename=name), caption=esc(caption))
-    ctx["db"].log(request["uid"], "routes", name)
-    return web.json_response({"ok": True, "info": caption})
+    files, caption = await ctx["routes"].build(data.get("sites"), data.get("format"), data.get("mode") or "nets")
+    for name, content in files:
+        await ctx["bot"].send_document(request["uid"], BufferedInputFile(content, filename=name),
+                                       caption=esc(caption))
+        ctx["db"].log(request["uid"], "routes", name)
+    return web.json_response({"ok": True, "info": caption, "files": [name for name, _ in files]})
 
 
 async def settings(request):
     ctx = request.app[CTX]
     db, config = ctx["db"], ctx["config"]
-    out = {"role": request["role"]}
+    out = {"role": request["role"], **dashboard.prefs(db), "all_blocks": dashboard.BLOCKS}
     if request["role"] == "owner":
         out.update(admins=db.admins(), owner=config.owner_id, backup_hour=hour_of(config, db),
                    backup_last=db.get("backup_last"), journal=db.journal())
@@ -201,6 +198,8 @@ async def settings_action(request):
             if not (target.isascii() and target.isdigit() and len(target) <= 15) or int(target) == config.owner_id:
                 raise Invalid("Нужен числовой Telegram ID, не ваш")
             db.add_admin(int(target)) if what == "admin_add" else db.del_admin(int(target))
+        elif what == "look":
+            dashboard.save(db, data.get("title"), data.get("note"), data.get("blocks"))
         elif what == "backup_hour":
             hour = data.get("hour")
             if not isinstance(hour, int) or not 0 <= hour <= 23:
@@ -217,16 +216,6 @@ async def settings_action(request):
             raise Invalid("Неизвестное действие")
     db.log(request["uid"], what, target)
     return web.json_response({"ok": True})
-
-
-def server_ip() -> str:
-    """Адрес, с которого сервер ходит в интернет; пакеты не отправляются."""
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        try:
-            sock.connect(("1.1.1.1", 53))
-            return sock.getsockname()[0]
-        except OSError:
-            return ""
 
 
 def build_app(bot, config, db, helper) -> web.Application:

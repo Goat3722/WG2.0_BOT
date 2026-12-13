@@ -8,9 +8,10 @@ esc = html.escape
 
 
 # Telegram даёт три цвета: primary (синий), success (зелёный), danger (красный)
+# Один цвет для разделов, зелёный только для «создать», красный для опасного
 STYLES = (("rm", "danger"), ("off:", "danger"), ("rs", "danger"), ("on:", "success"), ("add", "success"),
-          ("rg!", "success"), ("bk", "success"), ("cl:", "primary"), ("cfg:", "primary"), ("srv", "primary"),
-          ("c:", None))
+          ("rg!", "success"), ("bk", "primary"), ("cl:", "primary"), ("cfg:", "primary"), ("srv", "primary"),
+          ("rt", "primary"), ("stat", "primary"), ("adm", "primary"), ("c:", None))
 
 
 def style_of(data: str) -> str | None:

@@ -15,7 +15,16 @@ case "$(systemd-detect-virt || true)" in openvz|lxc*) die "нужна вирту
 [ ! -e /etc/amnezia/amneziawg/awg0.conf ] || die "AmneziaWG здесь уже установлен. Нужен чистый сервер"
 
 ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
-ssh_port=$(sshd -T 2>/dev/null | sed -n 's/^port //p' | head -1); ssh_port=${ssh_port:-22}
+# Порт, по которому вы подключены сейчас, надёжнее настройки sshd: фаервол оставит открытым именно его
+ssh_port=$(echo "${SSH_CONNECTION:-}" | awk '{print $4}')
+[ -n "$ssh_port" ] || ssh_port=$(sshd -T 2>/dev/null | sed -n 's/^port //p' | head -1)
+ssh_port=${ssh_port:-22}
+
+free_port() { # случайный свободный UDP-порт
+    local port
+    while port=$(shuf -i 20000-60000 -n 1); ss -lunH | awk '{print $4}' | grep -q ":$port$"; do :; done
+    echo "$port"
+}
 
 ask() { # ask ПЕРЕМЕННАЯ "вопрос" "по умолчанию" 'регулярка' [secret]
     local value shown="$3"
@@ -42,8 +51,7 @@ if [ -n "$DOMAIN" ]; then
     [ "$resolved" = "$ip" ] || echo "  ВНИМАНИЕ: $DOMAIN сейчас указывает на '${resolved:-никуда}', а не на $ip. Исправьте DNS, иначе HTTPS и клиенты не заработают."
 fi
 ENDPOINT=${DOMAIN:-$ip}
-ask ENDPOINT "Адрес, который будет в конфигах клиентов" "$ENDPOINT" '[a-zA-Z0-9.-]+'
-ask SSH_PORT "Порт SSH (фаервол оставит открытым только его)" "$ssh_port" '[0-9]{1,5}'
+SSH_PORT=$ssh_port
 
 if [ -d "$DATA" ]; then
     tmp=$(mktemp -d); tar xzf "$DATA/awg_backup.tar.gz" -C "$tmp"
@@ -51,14 +59,21 @@ if [ -d "$DATA" ]; then
     from() { sed -n "s/^export $1=//p" "$cfg" | tr -d "'" | tail -1; }
     PORT=$(from AWG_PORT); PROTOCOL=$(from AWG_PROTOCOL); SUBNET=$(from AWG_TUNNEL_SUBNET); SERVER_NAME=$(from AWG_SERVER_NAME)
     rm -rf "$tmp"
-    PORT=${PORT:-39943}; PROTOCOL=${PROTOCOL:-2.0}; SUBNET=${SUBNET:-10.9.9.1/24}; SERVER_NAME=${SERVER_NAME:-VPN}
+    PORT=${PORT:-$(free_port)}; PROTOCOL=${PROTOCOL:-2.0}; SUBNET=${SUBNET:-10.9.9.1/24}; SERVER_NAME=${SERVER_NAME:-VPN}
     echo "Из бэкапа: порт $PORT/udp, протокол $PROTOCOL, подсеть $SUBNET"
 else
-    ask PORT "UDP-порт VPN" 39943 '[0-9]{2,5}'
-    echo "Протокол 2.0 подключает роутеры (Keenetic и др.), 3.1 новее, но только для свежих приложений."
-    ask PROTOCOL "Протокол" 2.0 '2\.0|3\.1'
-    ask SUBNET "Подсеть VPN (адрес сервера/маска)" 10.9.9.1/24 '10\.[0-9]{1,3}\.[0-9]{1,3}\.1/24'
-    ask SERVER_NAME "Имя сервера в приложении" VPN '[A-Za-z0-9_-]{1,32}'
+    # Технические параметры подбираются сами. Задать вручную: ADVANCED=1 перед командой установки
+    PORT=$(free_port); PROTOCOL=2.0; SUBNET=10.9.9.1/24; SERVER_NAME=VPN
+    if [ "${ADVANCED:-}" = 1 ]; then
+        ask ENDPOINT "Адрес, который будет в конфигах клиентов" "$ENDPOINT" '[a-zA-Z0-9.-]+'
+        ask SSH_PORT "Порт SSH (фаервол оставит открытым только его)" "$SSH_PORT" '[0-9]{1,5}'
+        ask PORT "UDP-порт VPN" "$PORT" '[0-9]{2,5}'
+        ask PROTOCOL "Протокол" "$PROTOCOL" '2\.0|3\.1'
+        ask SUBNET "Подсеть VPN (адрес сервера/маска)" "$SUBNET" '10\.[0-9]{1,3}\.[0-9]{1,3}\.1/24'
+        ask SERVER_NAME "Имя сервера в приложении" "$SERVER_NAME" '[A-Za-z0-9_-]{1,32}'
+    else
+        echo "Порт VPN ($PORT/udp), протокол $PROTOCOL и порт SSH ($SSH_PORT) определены автоматически."
+    fi
 fi
 echo "Пароль бэкапа: 8–64 символа (латиница, цифры, _.!@#%+=-). Без него бэкап не открыть."
 ask BACKUP_PASSWORD "Пароль бэкапа" "$(old BACKUP_PASSWORD)" '[A-Za-z0-9_.!@#%+=-]{8,64}' secret

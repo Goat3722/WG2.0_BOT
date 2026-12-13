@@ -2,7 +2,30 @@ import { useState } from 'react'
 import { api, confirmBox, date } from '../api'
 import { Btn, Loading, Row, Title, run, toast, useLoad } from '../ui'
 
-type Settings = { role: string; admins: number[]; backup_hour: number; backup_last: string | null; journal: [number, number, string, string, string][] }
+type Settings = { title: string; note: string; blocks: string[]; all_blocks: Record<string, string>; role: string; admins: number[]; backup_hour: number; backup_last: string | null; journal: [number, number, string, string, string][] }
+
+/** Название, подпись и блоки главного экрана: общие для бота и панели. */
+function Look({ s, save }: { s: Settings; save: (data: object) => Promise<void> }) {
+  const [title, setTitle] = useState(s.title)
+  const [note, setNote] = useState(s.note)
+  return (
+    <>
+      <Title>Оформление</Title>
+      <div className="panel space-y-3">
+        <label className="hint block">Название<input className="field mt-1" maxLength={40} value={title} onChange={e => setTitle(e.target.value)} /></label>
+        <label className="hint block">Подпись под названием<input className="field mt-1" maxLength={200} placeholder="Например: VPN для семьи" value={note} onChange={e => setNote(e.target.value)} /></label>
+        <Btn kind="main" onClick={async () => { await save({ title, note }); toast('Сохранено') }}>Сохранить</Btn>
+        <p className="hint">Что показывать на главном экране бота и панели:</p>
+        <div className="flex flex-wrap gap-2">
+          {Object.entries(s.all_blocks).map(([key, label]) => (
+            <button key={key} type="button" className="chip" aria-pressed={s.blocks.includes(key)}
+              onClick={() => run(() => save({ blocks: s.blocks.includes(key) ? s.blocks.filter(b => b !== key) : [...s.blocks, key] }))}>{label}</button>
+          ))}
+        </div>
+      </div>
+    </>
+  )
+}
 
 export function SettingsPage() {
   const { data: s, error, reload } = useLoad<Settings>('settings')
@@ -12,11 +35,13 @@ export function SettingsPage() {
   const post = async (what: string, data: object = {}) => { await api('settings/' + what, data) }
   return (
     <>
-      <h1 className="mb-3 px-1 text-2xl font-bold">Настройки</h1>
+      <h1 className="mb-3 px-1 text-2xl font-semibold">Настройки</h1>
+      {s.role === 'owner' && <Look s={s} save={async data => { await post('look', data); await reload() }} />}
+      <Title>VPN</Title>
       <div className="panel">
-        <Btn color="orange" onClick={async () => {
+        <Btn onClick={async () => {
           if (await confirmBox('Перезапустить VPN? Клиенты ненадолго отключатся.')) { await post('restart'); toast('Перезапущен') }
-        }}>♻️ Перезапустить VPN</Btn>
+        }}>Перезапустить VPN</Btn>
       </div>
       {s.role === 'owner' && <>
         <Title>Бэкап моего сервера</Title>
@@ -28,13 +53,13 @@ export function SettingsPage() {
             </select>
           </label>
           <input className="field" type="password" autoComplete="new-password" placeholder="Новый пароль бэкапа" value={password} onChange={e => setPassword(e.target.value)} />
-          <Btn onClick={async () => { await post('backup_password', { password }); setPassword(''); toast('Пароль сохранён. Запомните его') }}>🔑 Сохранить пароль</Btn>
-          <Btn color="green" onClick={async () => { await post('backup_now'); toast('Отправил в чат'); await reload() }}>💾 Прислать бэкап сейчас</Btn>
+          <Btn onClick={async () => { await post('backup_password', { password }); setPassword(''); toast('Пароль сохранён. Запомните его') }}>Сохранить пароль</Btn>
+          <Btn kind="main" onClick={async () => { await post('backup_now'); toast('Отправил в чат'); await reload() }}>Прислать бэкап сейчас</Btn>
         </div>
         <Title>Поделиться ботом</Title>
         <div className="panel space-y-3">
           <p className="hint">Установщик без ваших ключей, клиентов и токена.</p>
-          <Btn color="blue" onClick={async () => { await post('installer'); toast('Отправил в чат') }}>📦 Установщик для друга</Btn>
+          <Btn onClick={async () => { await post('installer'); toast('Отправил в чат') }}>Установщик для друга</Btn>
         </div>
         <Title>Админы</Title>
         <div className="panel space-y-3">
@@ -42,7 +67,7 @@ export function SettingsPage() {
             if (await confirmBox(`Удалить админа ${id}?`)) { await post('admin_del', { id }); await reload() }
           })}>удалить ✕</button>} />)}
           <input className="field" inputMode="numeric" placeholder="Telegram ID нового админа" value={admin} onChange={e => setAdmin(e.target.value)} />
-          <Btn color="green" onClick={async () => { await post('admin_add', { id: admin.trim() }); setAdmin(''); await reload() }}>Добавить админа</Btn>
+          <Btn onClick={async () => { await post('admin_add', { id: admin.trim() }); setAdmin(''); await reload() }}>Добавить админа</Btn>
         </div>
         <Title>Журнал</Title>
         <div className="panel">

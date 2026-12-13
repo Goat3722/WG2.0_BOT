@@ -14,6 +14,7 @@ from aiogram.types import CallbackQuery, ErrorEvent, InlineKeyboardButton, Messa
 
 from bot import modules
 from bot.core import config as config_mod
+from bot.core import dashboard
 from bot.core.access import Access
 from bot.core.db import DB
 from bot.core.helper import Helper, HelperError
@@ -28,29 +29,38 @@ def load_modules() -> list:
 
 
 def build_menu(mods, role: str, domain: str = ""):
-    items = [item for m in mods for item in m.MENU]
+    pairs = lambda items: [items[i:i + 2] for i in range(0, len(items), 2)]
+    rows = pairs([item for m in mods for item in m.MENU] + [("🔄 Обновить", "menu")])
     if role == "owner":
-        items += [item for m in mods for item in getattr(m, "OWNER_MENU", [])]
-    markup = kb(*[items[i:i + 2] for i in range(0, len(items), 2)])
+        rows += pairs([item for m in mods for item in getattr(m, "OWNER_MENU", [])])
+    markup = kb(*rows)
     if domain:
         markup.inline_keyboard.insert(0, [InlineKeyboardButton(
             text="✨ Открыть панель", style="primary", web_app=WebAppInfo(url=f"https://{domain}/"))])
     return markup
 
 
+async def home_text(role, db, config, helper) -> str:
+    try:
+        return dashboard.text(await dashboard.summary(role, db, config, helper))
+    except HelperError as exc:  # меню должно открываться, даже если VPN сломан
+        return f"<b>{esc(dashboard.prefs(db)['title'])}</b>\n\n❌ {esc(str(exc))}"
+
+
 def core_router(mods) -> Router:
     router = Router()
 
     @router.message(Command("start", "menu", "cancel"))
-    async def start(message: Message, role: str, state: FSMContext, config):
+    async def start(message: Message, role: str, state: FSMContext, config, db, helper):
         await state.clear()
-        await message.answer("Управление VPN", reply_markup=build_menu(mods, role, config.domain))
+        await message.answer(await home_text(role, db, config, helper),
+                             reply_markup=build_menu(mods, role, config.domain))
 
     @router.callback_query(F.data == "menu")
-    async def menu(cb: CallbackQuery, role: str, state: FSMContext, config):
+    async def menu(cb: CallbackQuery, role: str, state: FSMContext, config, db, helper):
         await state.clear()
         await cb.answer()
-        await show(cb, "Управление VPN", build_menu(mods, role, config.domain))
+        await show(cb, await home_text(role, db, config, helper), build_menu(mods, role, config.domain))
 
     return router
 

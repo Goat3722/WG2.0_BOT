@@ -12,8 +12,8 @@ export function ClientList({ open, add }: { open: (name: string) => void; add: (
   const found = data.filter(c => c.name.toLowerCase().includes(query.toLowerCase()))
   return (
     <>
-      <h1 className="mb-3 px-1 text-2xl font-bold">Клиенты · {data.length}</h1>
-      <Btn color="green" onClick={add}>➕ Добавить клиента</Btn>
+      <h1 className="mb-3 px-1 text-2xl font-semibold">Клиенты · {data.length}</h1>
+      <Btn kind="main" onClick={add}>Добавить клиента</Btn>
       <input className="field my-3" type="search" placeholder="Поиск по имени" value={query} onChange={e => setQuery(e.target.value)} />
       {found.map(c => {
         const used = c.month_rx + c.month_tx
@@ -27,7 +27,7 @@ export function ClientList({ open, add }: { open: (name: string) => void; add: (
               <div className="hint shrink-0 text-right"><div>{size(used)}</div><div>{duration(c.month_online)}</div></div>
             </div>
             {c.limit_bytes > 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-neutral-500/20">
-              <div className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-orange-400" style={{ width: `${Math.min(100, (used / c.limit_bytes) * 100)}%` }} />
+              <div className="h-full rounded-full bg-(--accent)" style={{ width: `${Math.min(100, (used / c.limit_bytes) * 100)}%` }} />
             </div>}
           </button>
         )
@@ -56,7 +56,7 @@ export function ClientCard({ name, renamed, removed }: { name: string; renamed: 
   const limitValue = limit ?? (c.limit_bytes ? String(+(c.limit_bytes / 1073741824).toFixed(2)) : '')
   return (
     <>
-      <h1 className="mb-3 flex items-center px-1 text-2xl font-bold break-all"><Dot state={state(c)} />{name}</h1>
+      <h1 className="mb-3 flex items-center px-1 text-2xl font-semibold break-all"><Dot state={state(c)} />{name}</h1>
       <div className="panel">
         <div className="line flex items-center justify-between py-2">
           <span>{c.blocked ? (c.blocked === 'limit' ? 'Отключён по лимиту' : 'Отключён') : 'Доступ включён'}</span>
@@ -73,10 +73,10 @@ export function ClientCard({ name, renamed, removed }: { name: string; renamed: 
         <Row label="Время в сети" value={duration(c.month_online)} />
         <Row label="Всего" value={`${size(c.total_rx + c.total_tx)} · ${duration(c.total_online)}`} />
       </div>
-      <Chart history={c.history} title="Трафик" value={d => d.rx + d.tx} gradient="from-violet-600 to-sky-400" />
+      <Chart history={c.history} title="Трафик" value={d => d.rx + d.tx} />
       <Title>Конфиг</Title>
       <div className="panel space-y-3">
-        <Btn color="blue" onClick={async () => { await act('send'); toast('Отправил в чат с ботом') }}>📨 Прислать файлом в чат</Btn>
+        <Btn kind="main" onClick={async () => { await act('send'); toast('Отправил в чат с ботом') }}>Прислать файлом в чат</Btn>
         <Btn onClick={async () => setConfig(await api(path + '/config'))}>Показать QR и текст</Btn>
         {config?.qr && <img className="w-full rounded-2xl bg-white p-2" alt="QR" src={'data:image/png;base64,' + config.qr} />}
         {config && <pre className="text-[11px] break-all whitespace-pre-wrap select-all">{config.conf}</pre>}
@@ -84,7 +84,7 @@ export function ClientCard({ name, renamed, removed }: { name: string; renamed: 
       <Title>Срок</Title>
       <div className="panel space-y-3">
         <TermPicker onChange={t => (term.current = t)} />
-        <Btn color="green" onClick={() => expiry('set')}>Задать этот срок</Btn>
+        <Btn kind="main" onClick={() => expiry('set')}>Задать этот срок</Btn>
         <Btn onClick={async () => {
           if (!term.current?.term) throw new Error('Продлить можно на готовый или свой срок')
           await expiry(c.expires_at ? 'extend' : 'set')
@@ -94,18 +94,18 @@ export function ClientCard({ name, renamed, removed }: { name: string; renamed: 
       <Title>Лимит трафика</Title>
       <div className="panel space-y-3">
         <input className="field" inputMode="decimal" placeholder="ГБ в месяц, пусто: без лимита" value={limitValue} onChange={e => setLimit(e.target.value)} />
-        <Btn color="orange" onClick={async () => { await act('limit', { limit_gb: limitValue || 0 }); await reload(); toast('Лимит сохранён') }}>Сохранить лимит</Btn>
+        <Btn onClick={async () => { await act('limit', { limit_gb: limitValue || 0 }); await reload(); toast('Лимит сохранён') }}>Сохранить лимит</Btn>
       </div>
       <Title>Управление</Title>
       <div className="panel space-y-3">
         <input className="field" value={newName} maxLength={63} autoCapitalize="off" autoComplete="off" onChange={e => setNewName(e.target.value)} />
-        <Btn onClick={async () => { await act('rename', { new: newName.trim() }); renamed(newName.trim()) }}>✏️ Переименовать</Btn>
-        <Btn color="blue" onClick={async () => {
+        <Btn onClick={async () => { await act('rename', { new: newName.trim() }); renamed(newName.trim()) }}>Переименовать</Btn>
+        <Btn onClick={async () => {
           if (await confirmBox('Перевыпустить? Конфиг нужно будет импортировать заново.')) { await act('regen'); toast('Готово') }
-        }}>🔁 Перевыпустить конфиг</Btn>
-        <Btn color="red" onClick={async () => {
+        }}>Перевыпустить конфиг</Btn>
+        <Btn kind="danger" onClick={async () => {
           if (await confirmBox(`Удалить ${name}? Его конфиг перестанет работать.`)) { await act('delete'); removed() }
-        }}>🗑 Удалить клиента</Btn>
+        }}>Удалить клиента</Btn>
       </div>
     </>
   )
@@ -117,7 +117,7 @@ export function AddClient({ created }: { created: (name: string) => void }) {
   const term = useRef<Term | null>({})
   return (
     <>
-      <h1 className="mb-3 px-1 text-2xl font-bold">Новый клиент</h1>
+      <h1 className="mb-3 px-1 text-2xl font-semibold">Новый клиент</h1>
       <div className="panel">
         <input className="field" placeholder="Имя, например Ivan_Phone" maxLength={63} autoCapitalize="off" autoComplete="off" value={name} onChange={e => setName(e.target.value)} />
         <p className="hint mt-1">Латиница, цифры, _ и -</p>
@@ -126,7 +126,7 @@ export function AddClient({ created }: { created: (name: string) => void }) {
       <div className="panel"><TermPicker onChange={t => (term.current = t)} /></div>
       <Title>Лимит</Title>
       <div className="panel mb-4"><input className="field" inputMode="decimal" placeholder="ГБ в месяц (необязательно)" value={limit} onChange={e => setLimit(e.target.value)} /></div>
-      <Btn color="green" onClick={async () => {
+      <Btn kind="main" onClick={async () => {
         if (!term.current) throw new Error('Укажите срок')
         await api('clients', { name: name.trim(), limit_gb: limit || 0, ...term.current })
         toast('Клиент создан')

@@ -2,27 +2,27 @@
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
-:root { --stage: #eef0fb; --glass-surface: var(--stage); --card: rgb(255 255 255 / .68); --line: rgb(255 255 255 / .75); --text: #171a2b; --hint: #646a85; color-scheme: light; }
-:root[data-theme=dark] { --stage: #0f1020; --card: rgb(255 255 255 / .07); --line: rgb(255 255 255 / .12); --text: #f2f3ff; --hint: #9ea3c4; color-scheme: dark; }
+/* Один спокойный тон: ровный фон, серые поверхности, единственный акцент */
+:root { --stage: #f2f3f5; --glass-surface: var(--stage); --card: #ffffff; --soft: #eceef2; --line: #e3e5ea; --text: #1b1d23; --hint: #6b7080; --accent: #4a66c4; --danger: #b4434e; color-scheme: light; }
+:root[data-theme=dark] { --stage: #121419; --card: #1a1d24; --soft: #242832; --line: #2a2e39; --text: #e6e8ee; --hint: #8b91a1; --accent: #5c78d4; --danger: #e0808a; color-scheme: dark; }
 
 body {
-  min-height: 100vh; color: var(--text); background-color: var(--stage);
-  background-image:
-    radial-gradient(520px circle at 0% 0%, rgb(124 92 255 / .38), transparent 70%),
-    radial-gradient(480px circle at 100% 18%, rgb(0 196 255 / .30), transparent 70%),
-    radial-gradient(520px circle at 12% 70%, rgb(255 92 170 / .26), transparent 70%),
-    radial-gradient(480px circle at 100% 100%, rgb(36 214 140 / .26), transparent 70%);
-  background-attachment: fixed;
+  min-height: 100vh; color: var(--text); background: var(--stage);
   padding: calc(14px + var(--tg-content-safe-area-inset-top, 0px) + var(--tg-safe-area-inset-top, 0px)) 14px
            calc(96px + var(--tg-safe-area-inset-bottom, 0px));
   -webkit-tap-highlight-color: transparent;
 }
 /* Без @layer: набор стекла вставляет свои стили раньше и меняет порядок слоёв */
-.panel { background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 16px; backdrop-filter: blur(18px) saturate(1.5); }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px 16px; }
 .hint { color: var(--hint); font-size: 13px; }
-.title { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--hint); margin: 20px 8px 8px; }
-.field { width: 100%; border-radius: 14px; border: 1px solid var(--line); background: var(--card); padding: 12px 14px; font-size: 16px; color: var(--text); outline: none; }
-.field:focus { border-color: #7c5cff; }
-.chip { border-radius: 999px; border: 1px solid var(--line); background: var(--card); padding: 8px 14px; font-size: 14px; }
-.chip[aria-pressed=true] { background: linear-gradient(135deg, #7c5cff, #00a8ff); color: #fff; border-color: transparent; }
+.title { font-size: 13px; font-weight: 600; color: var(--hint); margin: 22px 4px 8px; }
+.field { width: 100%; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); padding: 11px 14px; font-size: 16px; color: var(--text); outline: none; }
+.field:focus { border-color: var(--accent); }
+.btn { display: block; width: 100%; border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 600; background: var(--soft); color: var(--text); }
+.btn:active { opacity: .7; }
+.btn:disabled { opacity: .5; }
+.btn-main { background: var(--accent); color: #fff; }
+.btn-danger { color: var(--danger); }
+.chip { border-radius: 999px; background: var(--soft); padding: 8px 14px; font-size: 14px; }
+.chip[aria-pressed=true] { background: var(--accent); color: #fff; }
 .line + .line { border-top: 1px solid var(--line); }
