@@ -9,7 +9,6 @@ Telegram-бот и мини-приложение поверх `/root/awg/manage_
 <td><img src="docs/screenshots/routes.png" width="200" alt="Маршруты"></td>
 </tr></table>
 
-*Данные на скриншотах выдуманные.*
 
 - Настройки и секреты: `/etc/awg-bot/env` (600, root). После правки: `systemctl restart awg-bot`.
 - Установка и обновление на этом сервере: `bash deploy/install.sh`
