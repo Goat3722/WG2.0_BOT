@@ -83,7 +83,7 @@ fi
 echo "Пароль бэкапа: 8–64 символа (латиница, цифры, _.!@#%+=-). Без него бэкап не открыть."
 ask BACKUP_PASSWORD "Пароль бэкапа" "$(old BACKUP_PASSWORD)" '[A-Za-z0-9_.!@#%+=-]{8,64}' secret
 
-app=нет; [ -z "$DOMAIN" ] || app="https://$DOMAIN"
+app="нет (подключить позже: bash /opt/awg-bot/domain.sh ваш.домен)"; [ -z "$DOMAIN" ] || app="https://$DOMAIN"
 cat <<SUMMARY
 
 Адрес в конфигах: $ENDPOINT, порт $PORT/udp, протокол $PROTOCOL

@@ -4,7 +4,7 @@ import logging
 
 from aiogram import Router
 from aiogram.exceptions import TelegramAPIError
-from aiogram.types import MenuButtonWebApp, WebAppInfo
+from aiogram.types import MenuButtonDefault, MenuButtonWebApp, WebAppInfo
 from aiohttp import web
 
 from bot.web.server import build_app
@@ -15,7 +15,9 @@ log = logging.getLogger("awg-bot")
 
 
 async def set_buttons(bot, config, db) -> None:
-    button = MenuButtonWebApp(text="Панель", web_app=WebAppInfo(url=f"https://{config.domain}/"))
+    # Без домена кнопку нужно сбросить: Telegram помнит ту, что поставила прежняя установка
+    button = (MenuButtonWebApp(text="Панель", web_app=WebAppInfo(url=f"https://{config.domain}/"))
+              if config.domain else MenuButtonDefault())
     for uid in [config.owner_id, *db.admins()]:
         try:
             await bot.set_chat_menu_button(chat_id=uid, menu_button=button)
@@ -25,6 +27,7 @@ async def set_buttons(bot, config, db) -> None:
 
 async def background(bot, config, db, helper):
     if not config.domain:
+        await set_buttons(bot, config, db)
         return
     runner = web.AppRunner(build_app(bot, config, db, helper), access_log=None)
     await runner.setup()
