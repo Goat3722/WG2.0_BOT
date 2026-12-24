@@ -8,7 +8,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile
 from aiohttp import web
 
-from bot.core import cert, dashboard, dns
+from bot.core import cert, dashboard, dns, version
 from bot.core.backup import send_backup, send_installer
 from bot.core.helper import HelperError
 from bot.core.routes import Routes, server_ip
@@ -179,6 +179,15 @@ async def dns_catalog(_):
     return web.json_response(dns.catalog())
 
 
+async def update_info(request):
+    """Без ?check=1 только текущая версия и ход обновления: GitHub не опрашивается."""
+    owner_only(request)
+    out = {"current": version.CURRENT, "status": version.status()}
+    if request.query.get("check"):
+        out.update(await version.latest())
+    return web.json_response(out)
+
+
 async def settings(request):
     ctx = request.app[CTX]
     db, config = ctx["db"], ctx["config"]
@@ -218,6 +227,8 @@ async def settings_action(request):
         elif what == "backup_now":
             await send_backup(bot, config, helper)
             db.set("backup_last", time.strftime("%d.%m.%Y %H:%M"))
+        elif what == "update":
+            await helper.change("update")
         elif what == "installer":
             await send_installer(bot, request["uid"])
         else:
@@ -238,6 +249,7 @@ def build_app(bot, config, db, helper) -> web.Application:
     app.router.add_get("/api/clients/{name}/config", config_view)
     app.router.add_post("/api/clients/{name}/{action}", action)
     app.router.add_get("/api/settings", settings)
+    app.router.add_get("/api/update", update_info)
     app.router.add_get("/api/routes", routes_catalog)
     app.router.add_get("/api/dns", dns_catalog)
     app.router.add_post("/api/routes/send", routes_send)

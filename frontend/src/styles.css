@@ -15,9 +15,11 @@
 @source './components/liquid-glass/glass-tabs.tsx';
 @source './main.tsx';
 @source './pages/clients.tsx';
+@source './pages/dns.tsx';
 @source './pages/home.tsx';
 @source './pages/routes.tsx';
 @source './pages/settings.tsx';
+@source './pages/update.tsx';
 @source './ui.tsx';
 
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

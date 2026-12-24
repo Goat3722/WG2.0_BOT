@@ -14,6 +14,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          # бот сравнивает VERSION с тегом релиза: они должны совпадать
+          test "v$(cat VERSION)" = "$TAG"
           awk -v tag="$TAG" '$1 == "##" {on = ($2 == tag); next} on' CHANGELOG.md > notes.md
           test -s notes.md
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file notes.md

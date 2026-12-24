@@ -14,10 +14,21 @@ CREATE TABLE IF NOT EXISTS doomed (chat_id INTEGER, message_id INTEGER, delete_a
 """
 
 
+# Изменения уже существующих таблиц — только сюда, по порядку и ничего не удаляя из списка:
+# так база любой старой версии открывается любой новой. Новые таблицы достаточно добавить в SCHEMA.
+MIGRATIONS: tuple[str, ...] = ()
+
+
 class DB:
     def __init__(self, path: str):
         self.conn = sqlite3.connect(path, isolation_level=None)
         self.conn.executescript(SCHEMA)
+        self._migrate()
+
+    def _migrate(self) -> None:
+        done = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        for number, sql in enumerate(MIGRATIONS[done:], done + 1):
+            self.conn.executescript(f"BEGIN; {sql}; PRAGMA user_version = {number}; COMMIT;")
 
     @contextmanager
     def batch(self):

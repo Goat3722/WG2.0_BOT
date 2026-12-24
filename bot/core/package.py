@@ -5,7 +5,8 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md", "domain.sh")
+PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md", "domain.sh",
+         "update.sh", "VERSION", "CHANGELOG.md")
 
 
 def _clean(info: tarfile.TarInfo):

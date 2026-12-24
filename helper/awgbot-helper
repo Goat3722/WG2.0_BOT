@@ -21,7 +21,9 @@ ENV_FILE = "/etc/awg-bot/env"
 PASSWORD_RE = re.compile(r"[A-Za-z0-9_.!@#%+=-]{8,64}")
 BACKUP_RE = re.compile(r"awg_backup_[0-9_.-]+\.tar\.gz")
 CODE_DIR = "/opt/awg-bot"
-CODE_PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md", "domain.sh")
+CODE_PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md", "domain.sh",
+              "update.sh", "VERSION", "CHANGELOG.md")
+UPDATE_STATUS = "/run/awg-bot-update.json"
 BOT_DB = "/var/lib/awg-bot/bot.sqlite"
 BLOCKED = "/var/lib/awg-helper/blocked.json"
 NFT = "/usr/sbin/nft"
@@ -316,10 +318,27 @@ def backup():
             "data": base64.b64encode(script).decode()}
 
 
+def start_update():
+    """Отдельная служба: обновление переживает перезапуск бота. Что ставить, решает update.sh, не бот."""
+    try:
+        os.unlink(UPDATE_STATUS)
+    except FileNotFoundError:
+        pass
+    log = "/var/log/awg-bot-update.log"
+    res = subprocess.run(["/usr/bin/systemd-run", "--quiet", "--collect", "--unit=awg-bot-update",
+                          f"--property=StandardOutput=append:{log}", f"--property=StandardError=append:{log}",
+                          "/bin/bash", CODE_DIR + "/update.sh"], capture_output=True, timeout=30)
+    if res.returncode:
+        raise Refused("обновление уже идёт или не запустилось")
+    return {"ok": True}
+
+
 def main(args):
     try:
         if len(args) == 2 and args[0] == "files":
             print(json.dumps(client_files(args[1])))
+        elif args == ["update"]:
+            print(json.dumps(start_update()))
         elif args == ["backup"]:
             print(json.dumps(backup()))
         elif args == ["set-password"]:

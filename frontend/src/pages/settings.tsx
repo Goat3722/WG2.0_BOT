@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api, confirmBox, date } from '../api'
 import { Btn, Loading, Row, Title, run, toast, useLoad } from '../ui'
+import { Update } from './update'
 
 type Settings = { title: string; note: string; blocks: string[]; all_blocks: Record<string, string>; role: string; admins: number[]; backup_hour: number; backup_last: string | null; journal: [number, number, string, string, string][]; server: { ip: string; domain: string; ssl_until: number | null } }
 
@@ -37,6 +38,7 @@ export function SettingsPage() {
     <>
       <h1 className="mb-3 px-1 text-2xl font-semibold">Настройки</h1>
       {s.role === 'owner' && <Look s={s} save={async data => { await post('look', data); await reload() }} />}
+      {s.role === 'owner' && <Update />}
       <Title>Сервер</Title>
       <div className="panel">
         <Row label="IP" value={s.server.ip || 'неизвестен'} />
