@@ -74,12 +74,16 @@ Telegram-бот и мини-приложение поверх `/root/awg/manage_
 Пересобрать после правок (Node 24): `cd frontend && npm ci && npm run build`.
 Новый импортируемый файл добавьте строкой `@source` в `frontend/src/styles.css`, иначе его стили не соберутся.
 Стекло: [liquid-glass](https://github.com/bilalgursen/liquid-glass) (MIT), файлы в `frontend/src/components/liquid-glass` не меняются.
-Маршруты берутся из [iplist.opencck.org](https://iplist.opencck.org) ([rekryt/iplist](https://github.com/rekryt/iplist), MIT).
+Маршруты берутся из открытых каталогов, включая [iplist.opencck.org](https://iplist.opencck.org)
+([rekryt/iplist](https://github.com/rekryt/iplist), MIT); источники перечислены в `bot/core/routes.py`.
+Список DNS-серверов (DoT, DoH, обычные) — в `bot/core/dns.py`.
 
 ## Как что устроено
 - Root-действия только через `helper/awgbot-helper`.
 - Отключение клиента и лимиты: таблица nftables `inet awgbot`, конфиги и ключи не меняются.
 - Мини-приложение: aiohttp на 127.0.0.1:8080, HTTPS даёт Caddy.
+- SSL-сертификат Caddy получает и продлевает сам, примерно за месяц до окончания. IP, домен и срок видны
+  в «Настройках» панели; если останется меньше 14 дней, бот предупредит.
 
 ## Поблагодарить автора
 

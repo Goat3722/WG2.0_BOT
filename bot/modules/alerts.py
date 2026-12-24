@@ -1,4 +1,4 @@
-"""Уведомления: VPN, диск, перезагрузка, сроки клиентов. Что уже сообщено, хранится в базе."""
+"""Уведомления: VPN, диск, перезагрузка, сертификат, сроки клиентов. Что уже сообщено, хранится в базе."""
 import asyncio
 import json
 import logging
@@ -8,6 +8,7 @@ import time
 
 from aiogram import Router
 
+from bot.core import cert
 from bot.core.notify import notify
 from bot.core.ui import duration, esc
 
@@ -15,6 +16,7 @@ router = Router()
 MENU = []
 log = logging.getLogger("awg-bot")
 DAY = 86400
+CERT_WARN = 14 * DAY  # Caddy продлевает примерно за месяц: если осталось меньше, что-то сломалось
 
 
 async def vpn_up() -> bool:
@@ -53,6 +55,21 @@ async def check_host(percent: int, reboot: bool, limit: int, send, db):
         db.set("reboot", "1")
 
 
+async def check_cert(until: int | None, now: float, send, db):
+    if until and until - now > CERT_WARN:
+        if db.get("ssl") == "bad" and not await send("🟢 SSL-сертификат панели снова в порядке."):
+            return
+        db.set("ssl", None)
+    elif db.get("ssl") is None:
+        db.set("ssl", "suspect")  # сразу после смены домена сертификат ещё выпускается
+    elif db.get("ssl") == "suspect":
+        state = (f"истекает через {duration(max(0, until - now))}, а автопродление не сработало"
+                 if until else "не получен или недействителен")
+        if await send(f"⚠️ SSL-сертификат панели {state}. Проверьте, что домен указывает на сервер "
+                      "и порты 80 и 443 открыты."):
+            db.set("ssl", "bad")
+
+
 async def check_clients(clients: list, now: float, send, db):
     known = json.loads(db.get("expiry") or "{}")  # имя -> [срок, предупреждён]
     current = {}
@@ -87,6 +104,8 @@ async def background(bot, config, db, helper):
             await check_vpn(await vpn_up(), send, db)
             await check_host(disk_percent(), os.path.exists("/var/run/reboot-required"),
                              config.disk_alert, send, db)
+            if config.domain and tick % 60 == 5:  # раз в час
+                await check_cert(await cert.expires_at(config.domain), time.time(), send, db)
             if tick % 5 == 0:
                 await check_clients(await helper.query("list"), time.time(), send, db)
         except Exception as exc:  # фоновая задача не должна умирать

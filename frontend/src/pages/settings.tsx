@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, confirmBox, date } from '../api'
 import { Btn, Loading, Row, Title, run, toast, useLoad } from '../ui'
 
-type Settings = { title: string; note: string; blocks: string[]; all_blocks: Record<string, string>; role: string; admins: number[]; backup_hour: number; backup_last: string | null; journal: [number, number, string, string, string][] }
+type Settings = { title: string; note: string; blocks: string[]; all_blocks: Record<string, string>; role: string; admins: number[]; backup_hour: number; backup_last: string | null; journal: [number, number, string, string, string][]; server: { ip: string; domain: string; ssl_until: number | null } }
 
 /** Название, подпись и блоки главного экрана: общие для бота и панели. */
 function Look({ s, save }: { s: Settings; save: (data: object) => Promise<void> }) {
@@ -37,6 +37,13 @@ export function SettingsPage() {
     <>
       <h1 className="mb-3 px-1 text-2xl font-semibold">Настройки</h1>
       {s.role === 'owner' && <Look s={s} save={async data => { await post('look', data); await reload() }} />}
+      <Title>Сервер</Title>
+      <div className="panel">
+        <Row label="IP" value={s.server.ip || 'неизвестен'} />
+        <Row label="Домен" value={<span className="break-all">{s.server.domain || 'не привязан'}</span>} />
+        <Row label="SSL" value={s.server.ssl_until ? `действует до ${new Date(s.server.ssl_until * 1000).toLocaleDateString('ru-RU')}` : 'нет действующего сертификата'} />
+        <p className="hint pt-2">Сертификат выпускается и продлевается сам, примерно за месяц до окончания. Если это не получится, бот предупредит.</p>
+      </div>
       <Title>VPN</Title>
       <div className="panel">
         <Btn onClick={async () => {

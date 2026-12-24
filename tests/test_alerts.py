@@ -61,3 +61,15 @@ def test_manual_removal_is_silent(db):
     assert box.texts == []
 
 
+
+
+def test_cert(db):
+    box, now = Box(), 1_000_000
+    check = lambda until: asyncio.run(alerts.check_cert(until, now, box, db))
+    check(None)                      # только что подключили домен
+    check(now + 90 * 86400)
+    assert box.texts == []
+    for _ in range(3):
+        check(now + 3 * 86400)       # не продлился
+    check(now + 90 * 86400)
+    assert [t[0] for t in box.texts] == ["⚠", "🟢"]

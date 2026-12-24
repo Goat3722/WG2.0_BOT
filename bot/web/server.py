@@ -8,7 +8,7 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.types import BufferedInputFile
 from aiohttp import web
 
-from bot.core import dashboard
+from bot.core import cert, dashboard, dns
 from bot.core.backup import send_backup, send_installer
 from bot.core.helper import HelperError
 from bot.core.routes import Routes, server_ip
@@ -175,10 +175,16 @@ async def routes_send(request):
     return web.json_response({"ok": True, "info": caption, "files": [name for name, _ in files]})
 
 
+async def dns_catalog(_):
+    return web.json_response(dns.catalog())
+
+
 async def settings(request):
     ctx = request.app[CTX]
     db, config = ctx["db"], ctx["config"]
-    out = {"role": request["role"], **dashboard.prefs(db), "all_blocks": dashboard.BLOCKS}
+    out = {"role": request["role"], **dashboard.prefs(db), "all_blocks": dashboard.BLOCKS,
+           "server": {"ip": server_ip(), "domain": config.domain,
+                      "ssl_until": await cert.expires_at(config.domain) if config.domain else None}}
     if request["role"] == "owner":
         out.update(admins=db.admins(), owner=config.owner_id, backup_hour=hour_of(config, db),
                    backup_last=db.get("backup_last"), journal=db.journal())
@@ -233,6 +239,7 @@ def build_app(bot, config, db, helper) -> web.Application:
     app.router.add_post("/api/clients/{name}/{action}", action)
     app.router.add_get("/api/settings", settings)
     app.router.add_get("/api/routes", routes_catalog)
+    app.router.add_get("/api/dns", dns_catalog)
     app.router.add_post("/api/routes/send", routes_send)
     app.router.add_post("/api/settings/{action}", settings_action)
 

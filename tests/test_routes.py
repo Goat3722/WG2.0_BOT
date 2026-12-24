@@ -31,6 +31,13 @@ def test_terms():
 
 
 class FakeRoutes(Routes):
+    async def _imp_list(self):
+        return {}
+
+    async def services(self):
+        found = await super().services()
+        return {s: v for s, v in found.items() if v[2] != "nex"}
+
     async def _get(self, params):
         kind = params[0][1]
         if kind == "group":
@@ -50,17 +57,42 @@ def test_routes_files():
     assert name == "a.com.bat" and data == b"route add 8.8.0.0 mask 255.255.254.0 0.0.0.0\r\n"
     assert build(["a.com"], "domains") == [("a.com-domains.txt", b"a.com\ncdn.a.com")]
     # несколько из категории — название категории; разные категории — разные файлы
-    assert [n for n, _ in build(["a.com", "b.com"], "bat")] == ["Нейросети.bat"]
+    assert [n for n, _ in build(["a.com", "b.com"], "bat")] == ["Нейросети и IT.bat"]
     assert [n for n, _ in build(["a.com", "y.com"], "bat")] == ["a.com.bat", "y.com.bat"]
     [(name, data)] = build(["a.com", "b.com"], "zip")
-    assert name == "Нейросети.zip"
+    assert name == "Нейросети и IT.zip"
     with zipfile.ZipFile(io.BytesIO(data)) as z:
-        assert {"Нейросети/a.com.bat", "Нейросети/Нейросети.bat", "Нейросети/b.com-domains.txt"} <= set(z.namelist())
+        assert {"Нейросети и IT/a.com.bat", "Нейросети и IT/Нейросети и IT.bat", "Нейросети и IT/b.com-domains.txt"} <= set(z.namelist())
     assert build(["a.com", "y.com"], "zip")[0][0] == "VPN-маршруты.zip"
     assert file_name("../../e\nvil") == "evil"
     for sites, kind in (([], "bat"), (["evil.com"], "bat"), ("a.com", "bat"), (["a.com"], "exe")):
         with pytest.raises(Invalid):
             build(sites, kind)
+
+
+class TwoSources(FakeRoutes):
+    async def _imp_list(self):
+        return {"a.com": ("A Service", "marketpleysy", "imp"), "big.com": ("Big", "prochee", "imp")}
+
+    async def _json(self, url):
+        if url.endswith("domains"):
+            return {"content": ""}
+        nets = [f"11.{i // 250}.{i % 250}.1/32" for i in range(1500)] if "big.com" in url else ["9.9.9.0/24"]
+        return {"content": "\n".join(nets)}
+
+
+def test_two_sources():
+    routes = TwoSources()
+    known = asyncio.run(routes.services())
+    assert known["a.com"][2] == "imp" and known["b.com"][2] == "iplist"  # impDomain главнее
+    # длинный список делится, файл без названия не остаётся без адресов
+    files, _ = asyncio.run(routes.build(["big.com"], "bat"))
+    assert [n for n, _ in files] == ["Big-1.bat", "Big-2.bat"]
+    assert [c.count(b"\r\n") for _, c in files] == [1000, 500]
+    # российские файлы помечены: их ведут мимо VPN
+    files, caption = asyncio.run(routes.build(["a.com", "b.com"], "bat"))
+    assert "Напрямую" in caption and caption.endswith("A Service.bat") and len(files) == 2
+    assert asyncio.run(routes.build(["a.com"], "domains"))[0] == [("A Service-domains.txt", b"a.com")]
 
 
 def test_button_colors():
@@ -76,11 +108,13 @@ def test_web_until_and_routes(tmp_path):
         res = await client.post("/api/clients", json={"name": "d", "until": "2099-01-01"}, headers=owner)
         assert res.status == 200 and env.helper.calls[-1][2].endswith("h")
         catalog = await (await client.get("/api/routes", headers=owner)).json()
-        assert [g["id"] for g in catalog] == ["ai", "youtube"]
+        assert [g["id"] for g in catalog] == ["it-kompanii-i-ai", "media-platformy"]
         env.session.calls.clear()
         res = await client.post("/api/routes/send", json={"sites": ["a.com"], "format": "bat"}, headers=owner)
         assert res.status == 200 and env.session.calls[0].chat_id == OWNER
         assert (await client.get("/api/routes")).status == 401
+        assert (await (await client.get("/api/dns", headers=owner)).json())["dot"][0]["host"] == "dns.google"
+        assert (await client.get("/api/dns")).status == 401
     web(tmp_path, scenario)
 
 
@@ -109,14 +143,15 @@ def test_bot_screens(tmp_path, monkeypatch):
     monkeypatch.setattr(routes_module, "routes", FakeRoutes())
     env.send(OWNER, "/start")
     assert "Управление VPN" in env.texts() and "Последний бэкап" in env.texts()
-    for data in ("stat", "look", "look:t:server", "rt"):
+    for data in ("stat", "look", "look:t:server", "rt", "dns"):
         env.press(OWNER, data)
+    assert "dns.google" in env.texts()
     assert "server" not in dashboard.prefs(env.db)["blocks"]
     env.press(OWNER, "look:title")
     env.send(OWNER, "Дом")
     assert dashboard.prefs(env.db)["title"] == "Дом"
-    sent = [c.document.filename for c in env.press(OWNER, "rta:ai") if hasattr(c, "document")]
-    assert sent == ["Нейросети.bat"]
+    sent = [c.document.filename for c in env.press(OWNER, "rta:it-kompanii-i-ai") if hasattr(c, "document")]
+    assert sent == ["Нейросети и IT.bat"]
 
 
 def test_helper_cache_and_single_process():
@@ -179,8 +214,8 @@ def test_bot_single_service(tmp_path, monkeypatch):
 
     env = Env(tmp_path)
     monkeypatch.setattr(routes_module, "routes", FakeRoutes())
-    buttons = [b.callback_data for c in env.press(OWNER, "rt:ai") if getattr(c, "reply_markup", None)
+    buttons = [b.callback_data for c in env.press(OWNER, "rt:it-kompanii-i-ai") if getattr(c, "reply_markup", None)
                for row in c.reply_markup.inline_keyboard for b in row]
-    assert {"rta:ai", "rv:a.com", "rv:b.com"} <= set(buttons)
-    for data, name in (("rv:b.com", "b.com.bat"), ("rta:ai", "Нейросети.bat")):
+    assert {"rta:it-kompanii-i-ai", "rv:a.com", "rv:b.com"} <= set(buttons)
+    for data, name in (("rv:b.com", "b.com.bat"), ("rta:it-kompanii-i-ai", "Нейросети и IT.bat")):
         assert [c.document.filename for c in env.press(OWNER, data) if hasattr(c, "document")] == [name]
