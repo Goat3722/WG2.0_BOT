@@ -30,3 +30,9 @@ def test_button_opens_panel_with_domain():
     config = Config(token="1:x", owner_id=100, db_path="", config_ttl=60, domain="vpn.example.com")
     asyncio.run(webapp.set_buttons(bot, config, FakeDB()))
     assert bot.buttons[100].web_app.url == "https://vpn.example.com/"
+
+
+def test_installer_and_backup_carry_the_same_files():
+    from bot.core.package import PARTS
+    from tests.test_helper import helper
+    assert PARTS == helper.CODE_PARTS and "domain.sh" in PARTS

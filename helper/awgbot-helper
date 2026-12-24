@@ -21,7 +21,7 @@ ENV_FILE = "/etc/awg-bot/env"
 PASSWORD_RE = re.compile(r"[A-Za-z0-9_.!@#%+=-]{8,64}")
 BACKUP_RE = re.compile(r"awg_backup_[0-9_.-]+\.tar\.gz")
 CODE_DIR = "/opt/awg-bot"
-CODE_PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md")
+CODE_PARTS = ("bot", "helper", "deploy", "webapp", "requirements.txt", "README.md", "domain.sh")
 BOT_DB = "/var/lib/awg-bot/bot.sqlite"
 BLOCKED = "/var/lib/awg-helper/blocked.json"
 NFT = "/usr/sbin/nft"
